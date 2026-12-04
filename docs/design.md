@@ -1074,6 +1074,7 @@ adder only writes these formats when asked. The [GitHub Action](#34-integrations
 | `list` | | `adder list` |
 | `describe` | `generator` | `adder describe`, with the generator's `inputSchema` |
 | `explain` | `path` | `adder explain` |
+| `graph` | `from` | `adder graph`: what each derived output depends on, or only what the paths reach ([decision 49](#49-a-dependency-graph-planned-launch)) |
 | `check` | `diff` | `adder check`, with each out-of-date output's diff when `diff` is true |
 | `test` | `generators` | `adder test`: the generators' tests against their golden files, every generator's without `generators` |
 | `preview` | `generator`, `inputs`, `diff` | `adder new --dry-run`: the files a generator would create and the derived outputs it would change, with their content as diffs when `diff` is true |
@@ -1083,7 +1084,7 @@ adder only writes these formats when asked. The [GitHub Action](#34-integrations
 - **Read-only unless asked to write.** Without `--write`, the server only reads: agents see the generators, preview them, test them, and check outputs. With `adder mcp --write`, it adds `derive` and a tool for each generator, which write files. Writing tools are marked as not read-only in their annotations, so a client can ask before calling them, and `derive` as destructive, since it removes outputs that are no longer produced. adder never overwrites a file it did not generate, as always. Writing calls run one at a time, and reading calls wait while one runs, so they never see a half-written repository.
 - **A tool per generator** gives the agent each generator's inputs as the tool's JSON Schema, the same `inputSchema` `adder describe` returns, so it fills them in like any other tool. The `new-` prefix keeps them apart from the fixed tools, whatever a generator is called.
 - **Current on every call.** `adder.yaml` is loaded for each call, so edits apply without restarting the server, and the tool list follows the generators, with the change notification that the client's protocol version uses. Without an `adder.yaml`, the server still starts, and its tools report the problem, with a hint to run `adder init`.
-- **Instructions.** The server gives the client the guidance of [the agents guide](agents.md): use generators rather than writing their files by hand, never edit a file marked `DO NOT EDIT` but find its template with `explain`, and run `check` after changing code that a scan reads.
+- **Instructions.** The server gives the client the guidance of [the agents guide](agents.md): use generators rather than writing their files by hand, never edit a file marked `DO NOT EDIT` but find its template with `explain`, see what a change can affect with `graph` before making it, and run `check` after changing code that a scan reads.
 - **One configuration.** The server serves the configuration found from where it starts, or `--root` and `--config`. In a monorepo, each configuration gets its own server, started with `--root`; serving several from one would need tool names that say which configuration a generator belongs to, which can be added later without changing these.
 - **Nothing else.** No resources, prompts, or HTTP transport: an agent starts the server as a subprocess, and the tools cover what agents do. The server makes no network requests, as adder never does.
 
@@ -1120,6 +1121,46 @@ adder only writes these formats when asked. The [GitHub Action](#34-integrations
 | Choosing the output by its template or position in `adder.yaml` | An output with `each` writes many files, and the path is how people name the file they want. |
 | A `content` field with `--format json` | A JSON report of one file's content is the file with extra steps; agents read files, and `check --diff` already shows what would change. |
 | `--out -` | `--out` names a directory for every output, and `-` would be the only value with another meaning. |
+
+### 49. A dependency graph (planned, launch)
+
+`adder graph` prints a [Mermaid](https://mermaid.js.org) flowchart of what each derived output depends on: the scans it reads, its template, and the partials the template includes. `adder explain` follows a generated file back to where it comes from; the graph runs the other way, from a scan, template, partial, or source file to the outputs it reaches. GitHub, GitLab, and most documentation tools render it in a `mermaid` code block.
+
+```mermaid
+flowchart LR
+  output_drivers_2fdrivers_2egen_2ego["drivers/drivers.gen.go"]
+  partial_templates_2fpartials_2flicense_2etmpl["templates/partials/license.tmpl"]
+  scan_Drivers["Drivers<br/>funcs in drivers/*"]
+  template_templates_2fdrivers_2ego_2etmpl["templates/drivers.go.tmpl"]
+  partial_templates_2fpartials_2flicense_2etmpl --> template_templates_2fdrivers_2ego_2etmpl
+  scan_Drivers --> template_templates_2fdrivers_2ego_2etmpl
+  template_templates_2fdrivers_2ego_2etmpl --> output_drivers_2fdrivers_2egen_2ego
+```
+
+- **Nodes** are scans, labelled with their name, kind, and patterns; templates and partials, by path; and outputs, by path, or by path template for an output with `each`. A pack's scans and templates belong to each use ([decision 41](#41-generator-packs)), so they are nodes of their use, labelled with the use and the pack.
+- **Edges** run from a scan to each template that refers to it, as `adder explain` finds them; from a scan to each output that renders it with `each`, labelled `each`, since `each` belongs to the output and its template may only read `.Item`; from a partial to each template that includes one of its blocks; and from a template to its outputs. A scan no output reads appears without edges. Generators are not nodes, so such a scan may still be used by one, through `valuesFrom`, `unique`, or its templates.
+- **From the configuration alone.** The graph comes from `adder.yaml` and the templates, which are parsed but not rendered, and no scan runs. It is the same on every run and works while the code does not compile. It is an approximation: a template that reaches a scan indirectly, such as through `index`, is not connected to it, and a type-checked scan also depends on the packages its types come from. `adder check` remains the exact answer.
+- **`--from <path>`** cuts the graph down to the nodes a path matches and everything they reach, so a reviewer or an agent sees which outputs a change can affect before making it. It is given from the current directory, as for `adder explain`, can be repeated, and gives the union. A path matches a template or partial at that path, and a scan whose `dirs` hold it and whose `exclude` does not, wildcards skipping the directories they skip: a Go scan when it ends in `.go`, and a `_test.go` file only with `includeTests`; a file scan when its `name` matches; and a scanner's scan for any file, or anywhere when it has no `dirs`, since a scanner may read any file. A directory matches the templates and partials in it, and the scans that read a directory at or below it. Build constraints are not read and the path need not exist, since it may be a file the change adds or deletes. A pack's templates and partials are not files of the repository, so only its scans match, and a path outside a configuration's root matches nothing there. Matching nothing gives an empty graph and exit code 0: a change that reaches no output is an answer, not a problem.
+- **Mermaid node ids** are the JSON ids with every character other than an ASCII letter or digit written as `_` and its two hex digits, after the kind and a `_`, so `scan:Drivers` is `scan_Drivers`. They stay readable, never collide, and never clash with Mermaid keywords such as `end`. Nodes are listed sorted by their JSON id, then edges sorted by their ends, so reordering `adder.yaml` changes nothing. Nodes `--from` matched get the class `from`, with a `classDef` that highlights them.
+- **`--format json`** gives `nodes` and `edges` in the same order. Each node has an `id`, its `kind`, which is `scan`, `template`, `partial`, or `output`, and the fields that apply: `name`, `scanKind` (`funcs`, `types`, `values`, `files`, or `scanner`), and `dirs` for a scan, `path` for the others, `pack` and `use`, and `matched: true` when `--from` matched it. Ids are stable but opaque, naming the pack and use as generated-code headers do, such as `scan:Drivers in pack store for cache` for the `Drivers` scan of the use `cache`, and readers use the fields rather than parsing them. Each edge has `from` and `to` ids, and `each: true` for an `each` edge. New node kinds may be added within v1, so readers skip kinds they do not know.
+- **Directory patterns** work as for `list`: each configuration becomes a `subgraph`, labelled with its directory, whose node ids start with that directory, written the same way, and `__`, which an escape never produces, and with `--format json`, an entry of `configs`. `--from` applies within each configuration, and the flowchart leaves out a configuration it reaches nothing in.
+- **`adder mcp`** gains a read-only `graph` tool, with an optional `from` argument, a list of paths from the repository root as for `explain`, that returns the JSON for the server's configuration. An agent calls it with the files it is about to change.
+- Only the flowchart goes to standard output, without a code fence, so it can be written to a file or pasted into one. It is the command's result, like `derive --stdout`'s content, so `--quiet` does not hide it, and `--format github` or `gitlab` is a usage mistake, with exit code 2. A template that does not parse is a problem, with exit code 1, as for every command.
+
+**Why:** a configuration with many scans, outputs, and pack uses is hard to follow from `adder.yaml`, and nothing answers which outputs a change reaches without making it and running `derive --dry-run --diff`, which also needs the code to compile.
+
+| Considered | Why not |
+| --- | --- |
+| Graphviz DOT | It needs Graphviz to render, where Mermaid renders on GitHub and GitLab as it is; the JSON converts to DOT in a few lines. |
+| Files as nodes, one per output file | An output with `each` writes a file per item, and the files say nothing the path template does not. |
+| Running the scans, to show the items or to match `--from` exactly | It makes the graph change with the code and fail when the code does, cannot match a deleted file, and `adder derive -v` already reports what each scan found. |
+| Generators as nodes, with the scans their inputs read and the files they create | They belong with composing generators, which changes how generators relate; a node kind for them can be added then. |
+| The paths to start from as arguments | Arguments are directory patterns, as for every command that reads every configuration. |
+| `adder explain` accepting a template or source file, to report what it reaches | `explain` answers for one generated file, and its JSON would take two shapes; the graph already holds the answer. |
+| A `no-match` problem when `--from` matches nothing | A script asking what a change reaches would have to tell an error from the answer "nothing". |
+| `--to <path>`, the graph leading to an output | `adder explain` already answers it. |
+| Numbered Mermaid ids, such as `s0` | Adding or reordering a scan renumbers every node after it, so a committed diagram changes all over. |
+| Wrapping the flowchart in a code fence, or an `--markdown` flag | Mermaid files and editors take the flowchart as it is, and a fence is one line to add. |
 
 ## Compatibility
 

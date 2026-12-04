@@ -106,13 +106,8 @@ func Plan(ctx context.Context, cfg *config.Config, src Sources) (*plan.Plan, err
 		problems = append(problems, diag.From(err)...)
 		all = append(all, prepared{u, set, data})
 	}
-	borrowed := make(map[string]prepared, len(cfg.PackTemplates))
-	for _, pack := range slices.Sorted(maps.Keys(cfg.PackTemplates)) {
-		u := packUnit(cfg, pack)
-		set, err := templates(u, src)
-		problems = append(problems, diag.From(err)...)
-		borrowed[pack] = prepared{unit: u, set: set}
-	}
+	borrowed, err := borrowedTemplates(cfg, src)
+	problems = append(problems, diag.From(err)...)
 	if err := problems.Err(); err != nil {
 		return nil, err
 	}
@@ -154,6 +149,19 @@ func Plan(ctx context.Context, cfg *config.Config, src Sources) (*plan.Plan, err
 		return nil, err
 	}
 	return &p, nil
+}
+
+// borrowedTemplates parses the templates of each pack the configuration's own outputs or files render, by pack.
+func borrowedTemplates(cfg *config.Config, src Sources) (map[string]prepared, error) {
+	borrowed := make(map[string]prepared, len(cfg.PackTemplates))
+	var problems diag.List
+	for _, pack := range slices.Sorted(maps.Keys(cfg.PackTemplates)) {
+		u := packUnit(cfg, pack)
+		set, err := templates(u, src)
+		problems = append(problems, diag.From(err)...)
+		borrowed[pack] = prepared{unit: u, set: set}
+	}
+	return borrowed, problems.Err()
 }
 
 // renderOutput adds the output rendered to target to p.

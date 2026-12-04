@@ -512,6 +512,55 @@ func TestReferences(t *testing.T) {
 	}
 }
 
+func TestIncludes(t *testing.T) {
+	fsys := fstest.MapFS{
+		"partials/license.tmpl": {Data: []byte(`{{ define "license" }}// {{ .Vars.License }}{{ end }}`)},
+		"partials/list.tmpl":    {Data: []byte(`{{ define "list" }}{{ template "item" . }}{{ end }}`)},
+		"partials/item.tmpl":    {Data: []byte(`{{ define "item" }}{{ . }}{{ end }}{{ define "unused" }}{{ end }}`)},
+		"main.tmpl":             {Data: []byte(`{{ template "license" . }}{{ if .X }}{{ template "list" . }}{{ end }}`)},
+		"own.tmpl":              {Data: []byte(`{{ define "license" }}mine{{ end }}{{ template "license" . }}`)},
+		"plain.tmpl":            {Data: []byte(`{{ .X }}`)},
+		"broken.tmpl":           {Data: []byte(`{{ template "license"`)},
+	}
+	set, err := NewSet(fsys, []string{"partials/item.tmpl", "partials/license.tmpl", "partials/list.tmpl"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		template string
+		want     []string
+		wantCode diag.Code
+	}{
+		{
+			name:     "partials called directly and through another partial",
+			template: "main.tmpl",
+			want:     []string{"partials/item.tmpl", "partials/license.tmpl", "partials/list.tmpl"},
+		},
+		{name: "a block the template defines itself", template: "own.tmpl", want: []string{}},
+		{name: "no partials", template: "plain.tmpl", want: []string{}},
+		{name: "missing template", template: "missing.tmpl", wantCode: diag.IO},
+		{name: "invalid template", template: "broken.tmpl", wantCode: diag.TemplateSyntax},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := set.Includes(tt.template)
+			if tt.wantCode != "" {
+				if list := diag.From(err); len(list) != 1 || list[0].Code != tt.wantCode {
+					t.Errorf("Includes() error = %v, want %s", err, tt.wantCode)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Includes() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // renderText renders an inline template with the built-in functions.
 func renderText(text string, data any) (string, error) {
 	set, err := NewSet(nil, nil, nil)

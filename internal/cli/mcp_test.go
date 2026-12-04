@@ -83,7 +83,7 @@ func driversRepo(t *testing.T) string {
 }
 
 func TestMCPTools(t *testing.T) {
-	readOnly := []string{"check", "describe", "explain", "list", "preview", "test"}
+	readOnly := []string{"check", "describe", "explain", "graph", "list", "preview", "test"}
 	tests := []struct {
 		name string
 		args []string // the mcp command's
@@ -124,6 +124,12 @@ func TestMCPCalls(t *testing.T) {
 		{name: "describe", tool: "describe", args: map[string]any{"generator": "driver"}, want: map[string]string{"inputSchema": `"required":["name"]`}},
 		{name: "describe an unknown generator", tool: "describe", args: map[string]any{"generator": "nope"}, want: map[string]string{"problems": `"code":"unknown-generator"`}, wantError: true},
 		{name: "explain", tool: "explain", args: map[string]any{"path": "drivers/drivers.gen.go"}, want: map[string]string{"generated": `true`}},
+		{name: "graph", tool: "graph", want: map[string]string{"edges": `"from":"scan:Drivers"`}},
+		{
+			name: "graph from a path, from the repository root",
+			tool: "graph", args: map[string]any{"from": []string{"drivers/gcs/gcs.go"}},
+			want: map[string]string{"nodes": `"matched":true`},
+		},
 		{name: "check, current", tool: "check", want: map[string]string{"changes": `"status":"unchanged"`}},
 		{
 			name: "check, out of date, is not an error",

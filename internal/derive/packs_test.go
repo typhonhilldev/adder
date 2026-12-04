@@ -188,6 +188,103 @@ func TestExplainPack(t *testing.T) {
 	}
 }
 
+func TestGraphPack(t *testing.T) {
+	yaml := `version: 1
+packs:
+  a: {pack: store, with: {dirs: ["a/*"], out: gen/a}}
+  b: {pack: store, with: {dirs: ["b/*"], out: gen/b}}
+derive:
+  scans:
+    Ctors: {dirs: ["own/*"]}
+  outputs:
+    - {template: templates/registry.go.tmpl, pack: store, path: gen/own/registry.gen.go}
+`
+	cfg, err := config.Parse("adder.yaml", []byte(yaml), storePacks(t, storePack))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const each = "output:{{ .Options.out }}/{{ .Item.Name | toSnakeCase }}.gen.go in pack store for "
+	tests := []struct {
+		name  string
+		start *Start
+		want  []string
+	}{
+		{
+			name: "every output",
+			want: []string{
+				"output:gen/a/registry.gen.go in pack store for a",
+				"output:gen/b/registry.gen.go in pack store for b",
+				"output:gen/own/registry.gen.go",
+				each + "a",
+				each + "b",
+				"partial:templates/_pkg.tmpl in pack store",
+				"scan:Ctors",
+				"scan:Ctors in pack store for a",
+				"scan:Ctors in pack store for b",
+				"template:templates/each.go.tmpl in pack store for a",
+				"template:templates/each.go.tmpl in pack store for b",
+				"template:templates/registry.go.tmpl in pack store",
+				"template:templates/registry.go.tmpl in pack store for a",
+				"template:templates/registry.go.tmpl in pack store for b",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/each.go.tmpl in pack store for a",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/each.go.tmpl in pack store for b",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/registry.go.tmpl in pack store",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/registry.go.tmpl in pack store for a",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/registry.go.tmpl in pack store for b",
+				"scan:Ctors -> template:templates/registry.go.tmpl in pack store",
+				"scan:Ctors in pack store for a -each-> " + each + "a",
+				"scan:Ctors in pack store for a -> template:templates/registry.go.tmpl in pack store for a",
+				"scan:Ctors in pack store for b -each-> " + each + "b",
+				"scan:Ctors in pack store for b -> template:templates/registry.go.tmpl in pack store for b",
+				"template:templates/each.go.tmpl in pack store for a -> " + each + "a",
+				"template:templates/each.go.tmpl in pack store for b -> " + each + "b",
+				"template:templates/registry.go.tmpl in pack store -> output:gen/own/registry.gen.go",
+				"template:templates/registry.go.tmpl in pack store for a -> output:gen/a/registry.gen.go in pack store for a",
+				"template:templates/registry.go.tmpl in pack store for b -> output:gen/b/registry.gen.go in pack store for b",
+			},
+		},
+		{
+			name:  "from the directories of one use",
+			start: &Start{Repo: []string{"b/x/x.go"}},
+			want: []string{
+				"output:gen/b/registry.gen.go in pack store for b",
+				each + "b",
+				"scan:Ctors in pack store for b *",
+				"template:templates/registry.go.tmpl in pack store for b",
+				"scan:Ctors in pack store for b -each-> " + each + "b",
+				"scan:Ctors in pack store for b -> template:templates/registry.go.tmpl in pack store for b",
+				"template:templates/registry.go.tmpl in pack store for b -> output:gen/b/registry.gen.go in pack store for b",
+			},
+		},
+		{
+			name:  "from the configuration's own directories",
+			start: &Start{Repo: []string{"own/x/x.go"}},
+			want: []string{
+				"output:gen/own/registry.gen.go",
+				"scan:Ctors *",
+				"template:templates/registry.go.tmpl in pack store",
+				"scan:Ctors -> template:templates/registry.go.tmpl in pack store",
+				"template:templates/registry.go.tmpl in pack store -> output:gen/own/registry.gen.go",
+			},
+		},
+		{
+			name:  "a pack's templates are not files of the repository",
+			start: &Start{Templates: []string{"templates/registry.go.tmpl", "templates/_pkg.tmpl"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := Graph(cfg, Sources{Repo: fstest.MapFS{}, Templates: fstest.MapFS{}}, tt.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := graphLines(g); !slices.Equal(got, tt.want) {
+				t.Errorf("Graph() =\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPlanPackTemplates(t *testing.T) {
 	pack := fstest.MapFS{
 		"pack.yaml":    {Data: []byte("version: 1\noptions: {out: {}}\npartials: [_*.tmpl]\n")},

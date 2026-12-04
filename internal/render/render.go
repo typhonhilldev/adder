@@ -25,6 +25,7 @@ import (
 // Set renders templates from a file system, each with the same partials and functions loaded.
 type Set struct {
 	fsys     fs.FS
+	files    []string // the partial files
 	partials *template.Template
 	funcs    template.FuncMap
 }
@@ -66,7 +67,12 @@ func NewSet(fsys fs.FS, partials []string, extra template.FuncMap) (*Set, error)
 	if err := problems.Err(); err != nil {
 		return nil, err
 	}
-	return &Set{fsys: fsys, partials: base, funcs: funcs}, nil
+	return &Set{fsys: fsys, files: slices.Clone(partials), partials: base, funcs: funcs}, nil
+}
+
+// Partials returns the partial files the set was made with.
+func (s *Set) Partials() []string {
+	return slices.Clone(s.files)
 }
 
 // File executes the template name with data. Output for Go files is gofmt-formatted, without unused imports.
@@ -287,6 +293,22 @@ func (s *Set) References(name string, names []string) ([]string, error) {
 	}
 	slices.Sort(refs)
 	return refs, nil
+}
+
+// Includes returns the partial files whose blocks the template name calls, directly or through other blocks, in
+// order. A block the template defines itself, even under a partial's name, is not counted.
+func (s *Set) Includes(name string) ([]string, error) {
+	tmpl, err := s.parse(name)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]bool)
+	walk(tmpl, name, func(tree *parse.Tree, _ parse.Node) {
+		if tree.ParseName != name {
+			found[tree.ParseName] = true
+		}
+	})
+	return slices.Sorted(maps.Keys(found)), nil
 }
 
 // deprecatedFuncs and deprecatedFields say what to use instead of each deprecated built-in template function and
