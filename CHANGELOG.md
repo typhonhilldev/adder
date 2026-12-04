@@ -4,6 +4,8 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-04
+
 ### Added
 
 - `adder graph` prints a Mermaid flowchart of what each derived output depends on: the scans its template reads, the template, and the partials it includes, ready to render on GitHub or GitLab. `--from <path>` shows only what a file or directory reaches, so a reviewer or an agent sees which outputs a change can affect before making it, even for a file not created yet. `--format json` gives the nodes and edges, and directory patterns draw each configuration as a subgraph.
@@ -227,7 +229,8 @@ These changes settle names before v1.0 freezes them. Configurations that use an 
 - Diagnostics with stable codes, file positions, and hints; every problem is reported at once.
 - Exit codes: 0 for success, 1 for problems, 2 for usage mistakes, and 3 for stale outputs.
 
-[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/typhonhilldev/adder/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/typhonhilldev/adder/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/typhonhilldev/adder/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/typhonhilldev/adder/compare/v1.1.3...v1.2.0
