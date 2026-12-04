@@ -203,6 +203,28 @@ func TestCLI(t *testing.T) {
 			stderrContains: []string{"cannot be combined with --format github"},
 		},
 		{
+			name: "graph prints its flowchart when quiet",
+			args: func(root string) []string {
+				return []string{"--root", root, "graph", "-q", "--from", filepath.Join(root, "drivers")}
+			},
+			wantCode:       ExitOK,
+			stdoutContains: "  scan_Drivers[\"Drivers<br/>funcs in drivers/*\"]:::from\n",
+		},
+		{
+			name: "graph from a file outside the root",
+			args: func(root string) []string {
+				return []string{"--root", root, "graph", "--from", filepath.Join(root, "..", "x.go")}
+			},
+			wantCode:   ExitOK,
+			wantStdout: "flowchart LR\n",
+		},
+		{
+			name:           "graph with a CI format",
+			args:           func(root string) []string { return []string{"--root", root, "graph", "--format", "gitlab"} },
+			wantCode:       ExitUsage,
+			stderrContains: []string{"graph prints a flowchart and cannot be combined with --format gitlab"},
+		},
+		{
 			name:       "dry run shows pending changes and writes nothing",
 			args:       func(root string) []string { return []string{"--root", root, "derive", "--dry-run"} },
 			wantCode:   ExitOK,

@@ -837,3 +837,59 @@ func TestRunBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestReads(t *testing.T) {
+	fsys := fstest.MapFS{
+		"drivers/s3/s3.go":          file("package s3\n"),
+		"drivers/legacy/old.go":     file("package legacy\n"),
+		"drivers/testdata/t.go":     file("package testdata\n"),
+		"drivers/nested/go.mod":     file("module example.com/nested\n"),
+		"drivers/link":              {Data: []byte("s3"), Mode: fs.ModeSymlink},
+		"db/migrations/1_init.sql":  file("create table t;\n"),
+		"db/migrations/.keep.sql":   file(""),
+		"internal/legacy/x/x.go":    file("package x\n"),
+		"internal/legacy/README.md": file("old\n"),
+	}
+	goScan := config.Scan{Dirs: []string{"drivers/*"}}
+	tests := []struct {
+		name string
+		scan config.Scan
+		path string
+		dir  bool
+		want bool
+	}{
+		{name: "a file in a scanned directory", scan: goScan, path: "drivers/s3/s3.go", want: true},
+		{name: "a file not created yet, in a directory not created yet", scan: goScan, path: "drivers/gcs/gcs.go", want: true},
+		{name: "a file that is not Go", scan: goScan, path: "drivers/s3/README.md"},
+		{name: "a test file", scan: goScan, path: "drivers/s3/s3_test.go"},
+		{name: "a test file with includeTests", scan: config.Scan{Dirs: []string{"drivers/*"}, IncludeTests: true}, path: "drivers/s3/s3_test.go", want: true},
+		{name: "a file below a scanned directory", scan: goScan, path: "drivers/s3/sub/x.go"},
+		{name: "an excluded directory", scan: config.Scan{Dirs: []string{"drivers/*"}, Exclude: []string{"drivers/legacy"}}, path: "drivers/legacy/old.go"},
+		{name: "wildcards skip testdata", scan: goScan, path: "drivers/testdata/t.go"},
+		{name: "testdata named outright", scan: config.Scan{Dirs: []string{"drivers/testdata"}}, path: "drivers/testdata/t.go", want: true},
+		{name: "wildcards stop at nested modules", scan: goScan, path: "drivers/nested/n.go"},
+		{name: "wildcards skip linked directories", scan: goScan, path: "drivers/link/s3.go"},
+		{name: "double star at any depth", scan: config.Scan{Dirs: []string{"internal/**"}}, path: "internal/legacy/x/x.go", want: true},
+		{name: "double star matches its own directory", scan: config.Scan{Dirs: []string{"internal/**"}}, path: "internal/i.go", want: true},
+		{name: "a file at the root", scan: config.Scan{Dirs: []string{"."}}, path: "main.go", want: true},
+		{name: "a listed file", scan: config.Scan{Dirs: []string{"db/migrations"}, Files: &config.FileMatch{Name: pattern(`\.sql$`)}}, path: "db/migrations/2_users.sql", want: true},
+		{name: "a file the name leaves out", scan: config.Scan{Dirs: []string{"db/migrations"}, Files: &config.FileMatch{Name: pattern(`\.sql$`)}}, path: "db/migrations/notes.txt"},
+		{name: "a hidden file", scan: config.Scan{Dirs: []string{"db/migrations"}, Files: &config.FileMatch{}}, path: "db/migrations/.keep.sql"},
+		{name: "any file for a scanner", scan: config.Scan{Dirs: []string{"internal/legacy"}, Scanner: &config.ScannerMatch{Name: "docs"}}, path: "internal/legacy/README.md", want: true},
+		{name: "any file anywhere for a scanner without dirs", scan: config.Scan{Scanner: &config.ScannerMatch{Name: "env"}}, path: "config/defaults.env", want: true},
+		{name: "a directory holding scanned directories", scan: goScan, path: "drivers", dir: true, want: true},
+		{name: "a scanned directory", scan: goScan, path: "drivers/s3", dir: true, want: true},
+		{name: "the root", scan: goScan, path: ".", dir: true, want: true},
+		{name: "a directory below a scanned directory", scan: goScan, path: "drivers/s3/sub", dir: true},
+		{name: "a directory elsewhere", scan: goScan, path: "db", dir: true},
+		{name: "a directory excluded with everything below it", scan: config.Scan{Dirs: []string{"internal/**"}, Exclude: []string{"internal/legacy/**"}}, path: "internal/legacy", dir: true},
+		{name: "a directory with one subdirectory excluded", scan: config.Scan{Dirs: []string{"drivers/*"}, Exclude: []string{"drivers/legacy"}}, path: "drivers", dir: true, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Reads(fsys, tt.scan, tt.path, tt.dir); got != tt.want {
+				t.Errorf("Reads(%q, dir %v) = %v, want %v", tt.path, tt.dir, got, tt.want)
+			}
+		})
+	}
+}

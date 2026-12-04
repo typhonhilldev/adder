@@ -4,6 +4,11 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `adder graph` prints a Mermaid flowchart of what each derived output depends on: the scans its template reads, the template, and the partials it includes, ready to render on GitHub or GitLab. `--from <path>` shows only what a file or directory reaches, so a reviewer or an agent sees which outputs a change can affect before making it, even for a file not created yet. `--format json` gives the nodes and edges, and directory patterns draw each configuration as a subgraph.
+- `adder mcp` offers `graph` as a tool, with the paths to start from as `from`, and tells agents to use it before changing templates or scanned code.
+
 ## [1.4.0] - 2026-11-03
 
 ### Added

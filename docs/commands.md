@@ -10,6 +10,7 @@
 | `adder list` | List the generators and derived outputs. |
 | `adder describe <generator>` | Show a generator's inputs, with the values its scans allow now, and the files it creates. |
 | `adder explain <file>` | Show which output and template produced a file, and whether it is up to date. |
+| `adder graph` | Print a [Mermaid](https://mermaid.js.org) flowchart of what each derived output depends on. `--from` shows only what a change can affect. See [the graph](#the-graph). |
 | `adder mcp` | Serve these commands to coding agents as MCP tools. `--write` adds the ones that write. See [coding agents](agents.md#mcp). |
 | `adder completion <shell>` | Print a completion script for bash, zsh, fish, or powershell. |
 
@@ -29,6 +30,7 @@ adder finds `adder.yaml` in the current directory or the nearest parent with one
 | `--diff` | `derive`, `check`, `new` | Also show each change as a unified diff. Writes nothing. |
 | `--out <dir>` | `derive` | Write outputs under another directory instead of the root. |
 | `--stdout <file>` | `derive` | Print the content `derive` would write to one output file, given from the current directory, and write nothing. |
+| `--from <path>` | `graph` | Show only what a file or directory, given from the current directory, reaches. Repeat it for several. |
 | `--inputs <file>` | `new` | Read inputs from a JSON object, or `-` for standard input. Arguments override it. |
 | `--update` | `test` | Rewrite the golden files with what the generators create now. |
 
@@ -40,7 +42,7 @@ Completion covers generator names, their inputs, input values from `values` and 
 
 A repository can hold several `adder.yaml` files, such as one per service. Each is independent, with its own directory as its root. Scan wildcards, and the search for stale files, stop at directories with their own `adder.yaml` or `go.mod`.
 
-`derive`, `check`, `list`, and `test` take directory patterns, as `go` does:
+`derive`, `check`, `list`, `graph`, and `test` take directory patterns, as `go` does:
 
 ```console
 $ adder check ./...
@@ -49,6 +51,31 @@ adder: 1 derived file is out of date; run 'adder derive' to update it
 ```
 
 `./...` runs every `adder.yaml` at or below the current directory, skipping `testdata`, `vendor`, and directories starting with `.` or `_`, and `./services/search` runs one. Paths are shown from the current directory, a problem in one configuration does not stop the others, and the exit status is the most serious. `adder test ./... driver` runs the `driver` tests of every configuration that has the generator. See [`examples/monorepo`](../examples/monorepo).
+
+## The graph
+
+`adder graph` prints what each derived output depends on, as a Mermaid flowchart that GitHub, GitLab, and most documentation tools render in a `mermaid` code block: the scans its template reads, with their kind and directories, the template, and the partials the template includes.
+
+```console
+$ adder graph
+flowchart LR
+  output_drivers_2fdrivers_2egen_2ego["drivers/drivers.gen.go"]
+  scan_Drivers["Drivers<br/>funcs in drivers/*"]
+  template_templates_2fdrivers_2ego_2etmpl["templates/drivers.go.tmpl"]
+  scan_Drivers --> template_templates_2fdrivers_2ego_2etmpl
+  template_templates_2fdrivers_2ego_2etmpl --> output_drivers_2fdrivers_2egen_2ego
+```
+
+`--from` shows only what a file or directory reaches, such as the outputs a change to a template, a partial, or scanned code can affect, and marks what it matched. The file need not exist, so it can be one about to be added:
+
+```console
+$ adder graph --from drivers/gcs/gcs.go
+```
+
+- The graph comes from `adder.yaml` and the templates alone: no scan runs, so it works while the code does not compile, and it is the same on every run. A template that reaches a scan indirectly, such as through `index`, is not connected to it; `adder check` gives the exact answer after the change.
+- A scan no output reads appears on its own. Generators are not in the graph, so such a scan may still be used by one.
+- With `--format json`, the graph is `nodes` and `edges`, for tools that draw it another way. Node ids are stable, but read the other fields rather than parsing them.
+- Nothing but the flowchart goes to standard output, even with `--quiet`, so it can be written to a file.
 
 ## Problems and exit codes
 
@@ -102,6 +129,7 @@ $ adder new command name=report withTest --dry-run --format json
 | `list` | `generators`, each with `name`, `description`, `pos`, and when they apply `pack`, `use`, and `deprecated`; `outputs`; `problems` |
 | `describe` | `name`, `description`, `inputs`, `files`, `message`, `derive`, `deprecated` when it applies, `inputSchema`, `problems` |
 | `explain` | `path`, `generated`, `source`, `output`, `scans`, `status`, `problems` |
+| `graph` | `nodes`, each with `id`, `kind`, and when they apply `name`, `scanKind`, `dirs`, `path`, `pack`, `use`, and `matched`; `edges`, each with `from`, `to`, and `each` when it applies; `problems` |
 | `test` | `tests`, each with `generator`, `name`, `passed`, and `changes`, then `problems` |
 
 - `changes` lists every file in the plan, with its `path` and a `status`: `unchanged`, `created`, `updated`, `skipped`, or `removed`. With `--diff`, a change that writes or removes a file has a `diff`.

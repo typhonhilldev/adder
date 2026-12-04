@@ -214,6 +214,69 @@ func Boundary(fsys fs.FS, dir string) bool {
 	return false
 }
 
+// Reads reports whether the scan may read the file name, a slash-separated path relative to the root of fsys, or
+// with dir set, files at or below the directory name. It decides from the scan's settings and the directories
+// that exist, without reading files, so name may be a file not created yet: its directory must be one the scan's
+// patterns expand to, and the file of a kind the scan lists. A scanner without dirs may read any file.
+func Reads(fsys fs.FS, s config.Scan, name string, dir bool) bool {
+	if s.Scanner != nil && len(s.Dirs) == 0 {
+		return true
+	}
+	if dir {
+		for _, pattern := range s.Exclude {
+			if p := segments(pattern); len(p) > 0 && p[len(p)-1] == "**" && matchSegments(p, segments(name)) {
+				return false // the directory and everything below it are excluded
+			}
+		}
+		return slices.ContainsFunc(s.Dirs, func(pattern string) bool { return holds(fsys, ".", segments(pattern), segments(name), true) })
+	}
+	base := path.Base(name)
+	switch {
+	case s.Scanner != nil:
+	case s.Files != nil:
+		if strings.HasPrefix(base, ".") || (s.Files.Name.Regexp != nil && !s.Files.Name.MatchString(base)) {
+			return false
+		}
+	case !strings.HasSuffix(base, ".go"), !s.IncludeTests && strings.HasSuffix(base, "_test.go"):
+		return false
+	}
+	parent := path.Dir(name)
+	return !excluded(parent, s.Exclude) &&
+		slices.ContainsFunc(s.Dirs, func(pattern string) bool { return holds(fsys, ".", segments(pattern), segments(parent), false) })
+}
+
+// holds reports whether pattern matches the directory name below dir as walkPattern would, wildcards skipping the
+// directories it skips, or with below set, whether it may match name or a directory below it. Directories that do
+// not exist yet match as if they did.
+func holds(fsys fs.FS, dir string, pattern, name []string, below bool) bool {
+	if len(name) == 0 {
+		return below || len(pattern) == 0 || (pattern[0] == "**" && holds(fsys, dir, pattern[1:], name, below))
+	}
+	if len(pattern) == 0 {
+		return false
+	}
+	segment, child := pattern[0], path.Join(dir, name[0])
+	switch {
+	case segment == "**":
+		return holds(fsys, dir, pattern[1:], name, below) || (wildcardMatches(fsys, child) && holds(fsys, child, pattern, name[1:], below))
+	case strings.ContainsAny(segment, `*?[\`):
+		ok, _ := path.Match(segment, name[0])
+		return ok && wildcardMatches(fsys, child) && holds(fsys, child, pattern[1:], name[1:], below)
+	default:
+		return segment == name[0] && !isLink(fsys, child) && holds(fsys, child, pattern[1:], name[1:], below)
+	}
+}
+
+// wildcardMatches reports whether a wildcard may match the directory dir, as wildcardChildren lists them.
+func wildcardMatches(fsys fs.FS, dir string) bool {
+	return !Ignored(path.Base(dir)) && !isLink(fsys, dir) && !Boundary(fsys, dir)
+}
+
+func isLink(fsys fs.FS, name string) bool {
+	info, err := fs.Lstat(fsys, name)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
 func excluded(dir string, patterns []string) bool {
 	for _, pattern := range patterns {
 		if matchSegments(segments(pattern), segments(dir)) {
