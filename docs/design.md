@@ -1074,7 +1074,7 @@ adder only writes these formats when asked. The [GitHub Action](#34-integrations
 | `list` | | `adder list` |
 | `describe` | `generator` | `adder describe`, with the generator's `inputSchema` |
 | `explain` | `path` | `adder explain` |
-| `graph` | `from` | `adder graph`: what each derived output depends on, or only what the paths reach ([decision 49](#49-a-dependency-graph-planned-launch)) |
+| `graph` | `from` | `adder graph`: what each derived output depends on, or only what the paths reach ([decision 49](#49-a-dependency-graph)) |
 | `check` | `diff` | `adder check`, with each out-of-date output's diff when `diff` is true |
 | `test` | `generators` | `adder test`: the generators' tests against their golden files, every generator's without `generators` |
 | `preview` | `generator`, `inputs`, `diff` | `adder new --dry-run`: the files a generator would create and the derived outputs it would change, with their content as diffs when `diff` is true |
@@ -1122,7 +1122,7 @@ adder only writes these formats when asked. The [GitHub Action](#34-integrations
 | A `content` field with `--format json` | A JSON report of one file's content is the file with extra steps; agents read files, and `check --diff` already shows what would change. |
 | `--out -` | `--out` names a directory for every output, and `-` would be the only value with another meaning. |
 
-### 49. A dependency graph (planned, launch)
+### 49. A dependency graph
 
 `adder graph` prints a [Mermaid](https://mermaid.js.org) flowchart of what each derived output depends on: the scans it reads, its template, and the partials the template includes. `adder explain` follows a generated file back to where it comes from; the graph runs the other way, from a scan, template, partial, or source file to the outputs it reaches. GitHub, GitLab, and most documentation tools render it in a `mermaid` code block.
 
