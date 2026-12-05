@@ -274,6 +274,21 @@ func (s *Set) References(name string, names []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return references(tmpl, name, names), nil
+}
+
+// TextReferences is References for a template written inline, such as a path in adder.yaml. Text that does not
+// parse refers to nothing: rendering it reports the problem.
+func (s *Set) TextReferences(text string, names []string) []string {
+	tmpl, err := template.New(inline).Funcs(s.funcs).Parse(text)
+	if err != nil {
+		return []string{}
+	}
+	return references(tmpl, inline, names)
+}
+
+// references returns which of names the template name in tmpl refers to, for References.
+func references(tmpl *template.Template, name string, names []string) []string {
 	found := make(map[string]bool)
 	walk(tmpl, name, func(_ *parse.Tree, node parse.Node) {
 		switch n := node.(type) {
@@ -292,7 +307,7 @@ func (s *Set) References(name string, names []string) ([]string, error) {
 		}
 	}
 	slices.Sort(refs)
-	return refs, nil
+	return refs
 }
 
 // Includes returns the partial files whose blocks the template name calls, directly or through other blocks, in

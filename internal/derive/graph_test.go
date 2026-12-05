@@ -194,6 +194,152 @@ func TestGraph(t *testing.T) {
 	}
 }
 
+func TestGraphGenerators(t *testing.T) {
+	templates := fstest.MapFS{
+		"templates/drivers.go.tmpl":       {Data: []byte("package drivers\n{{ range .Drivers }}{{ .Name }}{{ end }}\n")},
+		"templates/new/driver.go.tmpl":    {Data: []byte("{{ template \"license\" . }}\npackage {{ .Inputs.name }}\n")},
+		"templates/new/cache.go.tmpl":     {Data: []byte("package {{ .Inputs.name }}\n")},
+		"templates/new/broken.tmpl":       {Data: []byte(`{{ .Inputs.name`)},
+		"templates/partials/license.tmpl": {Data: []byte(`{{ define "license" }}// {{ .Vars.License }}{{ end }}`)},
+	}
+	at := diag.Pos{File: "adder.yaml", Line: 9}
+	cfg := func() *config.Config {
+		return &config.Config{
+			Version:  1,
+			Partials: []config.Partial{{Pattern: "templates/partials/*.tmpl", Pos: at}},
+			Derive: config.Derive{
+				Scans: map[string]config.Scan{
+					"Drivers": {Dirs: []string{"drivers/*"}},
+					"Kinds":   {Dirs: []string{"kinds"}, Values: &config.ValueMatch{}},
+					"Layout":  {Dirs: []string{"layout"}, Files: &config.FileMatch{}},
+					"Notes":   {Dirs: []string{"notes"}, Files: &config.FileMatch{}},
+					"Tools":   {Dirs: []string{"cmd/*"}},
+				},
+				Outputs: []config.Output{{Template: "templates/drivers.go.tmpl", Path: "drivers/drivers.gen.go", Pos: at}},
+			},
+			Generators: map[string]config.Generator{
+				"driver": {
+					Inputs: map[string]config.Input{
+						"name":  {Unique: "Drivers.Package"},
+						"kind":  {ValuesFrom: "Kinds.Name"},
+						"cache": {Type: "bool"},
+					},
+					Files: []config.File{
+						{Template: "templates/new/driver.go.tmpl", Path: "drivers/{{ .Inputs.name }}/{{ .Inputs.name }}.go", Pos: at},
+						{Template: "templates/new/cache.go.tmpl", Path: "{{ (index .Layout 0).Dir }}/{{ .Inputs.name }}/cache.go", When: "cache", Pos: at},
+					},
+					Message: "See {{ len .Notes }} notes.",
+				},
+				"registry": {Files: []config.File{{Template: "templates/drivers.go.tmpl", Path: "drivers/copy.go", Pos: at}}},
+			},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		setup    func(cfg *config.Config)
+		start    *Start
+		want     []string
+		wantCode diag.Code
+	}{
+		{
+			name: "every generator",
+			want: []string{
+				"generator:driver",
+				"generator:registry",
+				"output:drivers/drivers.gen.go",
+				"partial:templates/partials/license.tmpl",
+				"scan:Drivers",
+				"scan:Kinds",
+				"scan:Layout",
+				"scan:Notes",
+				"scan:Tools",
+				"template:templates/drivers.go.tmpl",
+				"template:templates/new/cache.go.tmpl",
+				"template:templates/new/driver.go.tmpl",
+				"partial:templates/partials/license.tmpl -> template:templates/new/driver.go.tmpl",
+				"scan:Drivers -> generator:driver",
+				"scan:Drivers -> template:templates/drivers.go.tmpl",
+				"scan:Kinds -> generator:driver",
+				"scan:Layout -> generator:driver",
+				"scan:Notes -> generator:driver",
+				"template:templates/drivers.go.tmpl -> generator:registry",
+				"template:templates/drivers.go.tmpl -> output:drivers/drivers.gen.go",
+				"template:templates/new/cache.go.tmpl -> generator:driver",
+				"template:templates/new/driver.go.tmpl -> generator:driver",
+			},
+		},
+		{
+			name:  "from a generator's template",
+			start: &Start{Templates: []string{"templates/new/cache.go.tmpl"}},
+			want: []string{
+				"generator:driver",
+				"template:templates/new/cache.go.tmpl *",
+				"template:templates/new/cache.go.tmpl -> generator:driver",
+			},
+		},
+		{
+			name:  "from a partial",
+			start: &Start{Templates: []string{"templates/partials/license.tmpl"}},
+			want: []string{
+				"generator:driver",
+				"partial:templates/partials/license.tmpl *",
+				"template:templates/new/driver.go.tmpl",
+				"partial:templates/partials/license.tmpl -> template:templates/new/driver.go.tmpl",
+				"template:templates/new/driver.go.tmpl -> generator:driver",
+			},
+		},
+		{
+			name:  "from a template an output and a generator render",
+			start: &Start{Repo: []string{"drivers/gcs/gcs.go"}},
+			want: []string{
+				"generator:driver",
+				"generator:registry",
+				"output:drivers/drivers.gen.go",
+				"scan:Drivers *",
+				"template:templates/drivers.go.tmpl",
+				"scan:Drivers -> generator:driver",
+				"scan:Drivers -> template:templates/drivers.go.tmpl",
+				"template:templates/drivers.go.tmpl -> generator:registry",
+				"template:templates/drivers.go.tmpl -> output:drivers/drivers.gen.go",
+			},
+		},
+		{
+			name:  "from a scan a message refers to",
+			start: &Start{Repo: []string{"notes/a.md"}},
+			want:  []string{"generator:driver", "scan:Notes *", "scan:Notes -> generator:driver"},
+		},
+		{
+			name: "a generator's template that does not parse",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["broken"] = config.Generator{Files: []config.File{{Template: "templates/new/broken.tmpl", Path: "x.go", Pos: at}}}
+			},
+			wantCode: diag.TemplateSyntax,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := cfg()
+			if tt.setup != nil {
+				tt.setup(c)
+			}
+			g, err := Graph(c, Sources{Repo: fstest.MapFS{}, Templates: templates}, tt.start)
+			if tt.wantCode != "" {
+				if list := diag.From(err); len(list) == 0 || list[0].Code != tt.wantCode {
+					t.Errorf("Graph() error = %v, want %s", err, tt.wantCode)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := graphLines(g); !slices.Equal(got, tt.want) {
+				t.Errorf("Graph() =\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGraphNodes(t *testing.T) {
 	// One graph holds a node of each kind, so the table is of the nodes it has.
 	templates := fstest.MapFS{
@@ -210,6 +356,7 @@ func TestGraphNodes(t *testing.T) {
 			},
 			Outputs: []config.Output{{Template: "list.tmpl", Path: "cmds/list.txt"}},
 		},
+		Generators: map[string]config.Generator{"cmd": {Files: []config.File{{Template: "list.tmpl", Path: "cmds/x.txt"}}}},
 	}
 	g, err := Graph(cfg, Sources{Repo: fstest.MapFS{}, Templates: templates}, nil)
 	if err != nil {
@@ -219,6 +366,7 @@ func TestGraphNodes(t *testing.T) {
 		name string
 		want Node
 	}{
+		{name: "a generator", want: Node{ID: "generator:cmd", Kind: NodeGenerator, Name: "cmd"}},
 		{name: "an output", want: Node{ID: "output:cmds/list.txt", Kind: NodeOutput, Path: "cmds/list.txt"}},
 		{name: "a partial", want: Node{ID: "partial:_x.tmpl", Kind: NodePartial, Path: "_x.tmpl"}},
 		{name: "a scan", want: Node{ID: "scan:Cmds", Kind: NodeScan, Name: "Cmds", ScanKind: "types", Dirs: []string{"cmds/*", "tools/*"}}},

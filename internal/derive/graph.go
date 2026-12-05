@@ -12,7 +12,8 @@ import (
 	"typhonhill.dev/adder/internal/scan"
 )
 
-// DependencyGraph is what each derived output depends on, for adder graph: its scans, template, and partials.
+// DependencyGraph is what each derived output and generator depends on, for adder graph: its scans, templates,
+// and partials.
 type DependencyGraph struct {
 	// Nodes are sorted by ID, and Edges by the IDs of their ends.
 	Nodes []Node `json:"nodes"`
@@ -21,18 +22,20 @@ type DependencyGraph struct {
 
 // Kinds of node.
 const (
-	NodeScan     = "scan"
-	NodeTemplate = "template"
-	NodePartial  = "partial"
-	NodeOutput   = "output"
+	NodeScan      = "scan"
+	NodeTemplate  = "template"
+	NodePartial   = "partial"
+	NodeOutput    = "output"
+	NodeGenerator = "generator"
 )
 
-// Node is a scan, template, partial, or output.
+// Node is a scan, template, partial, output, or generator.
 type Node struct {
 	// ID is stable and unique within the configuration, but opaque: readers use the other fields.
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
-	// Name, ScanKind, and Dirs describe a scan. ScanKind is funcs, types, values, files, or scanner.
+	// Name is a scan's or generator's. ScanKind and Dirs describe a scan: ScanKind is funcs, types, values, files,
+	// or scanner.
 	Name     string   `json:"name,omitempty"`
 	ScanKind string   `json:"scanKind,omitempty"`
 	Dirs     []string `json:"dirs,omitempty"`
@@ -61,9 +64,9 @@ type Start struct {
 	Repo, Templates []string
 }
 
-// Graph returns what each derived output depends on, from the configuration and its templates alone: templates
-// are parsed but not rendered, and no scan runs. With start, it holds only the nodes the paths match and those
-// they reach.
+// Graph returns what each derived output and generator depends on, from the configuration and its templates alone:
+// templates are parsed but not rendered, and no scan runs. With start, it holds only the nodes the paths match and
+// those they reach.
 func Graph(cfg *config.Config, src Sources, start *Start) (*DependencyGraph, error) {
 	var all []prepared
 	var problems diag.List
@@ -79,7 +82,9 @@ func Graph(cfg *config.Config, src Sources, start *Start) (*DependencyGraph, err
 	}
 
 	g := &graphBuilder{nodes: make(map[string]*Node), edges: make(map[Edge]bool)}
+	byUse := make(map[string]prepared, len(all))
 	for _, u := range all {
+		byUse[u.use] = u
 		names := slices.Sorted(maps.Keys(u.cfg.Derive.Scans))
 		for _, name := range names {
 			s := u.cfg.Derive.Scans[name]
@@ -100,21 +105,40 @@ func Graph(cfg *config.Config, src Sources, start *Start) (*DependencyGraph, err
 			if out.Each != "" {
 				g.edges[Edge{From: nodeID(NodeScan, out.Each, u.pack, u.use), To: output.ID, Each: true}] = true
 			}
-			refs, err := r.set.References(out.Template, names)
-			if err != nil {
-				problems = append(problems, r.locate(err, out.Pos)...)
-				continue
+			problems = append(problems, g.template(r, u.unit, tmpl.ID, out.Template, out.Pos, names)...)
+		}
+	}
+	for _, command := range slices.Sorted(maps.Keys(cfg.Generators)) {
+		gen := cfg.Generators[command]
+		u := byUse[gen.Use]
+		names := slices.Sorted(maps.Keys(u.cfg.Derive.Scans))
+		node := g.add(Node{ID: nodeID(NodeGenerator, command, gen.Pack, gen.Use), Kind: NodeGenerator, Name: command, Pack: gen.Pack, Use: gen.Use})
+		scanned := func(name string) {
+			g.edges[Edge{From: nodeID(NodeScan, name, u.pack, u.use), To: node.ID}] = true
+		}
+		for _, in := range gen.Inputs {
+			for _, ref := range []string{in.ValuesFrom, in.Unique} {
+				if name, _, ok := strings.Cut(ref, "."); ok {
+					scanned(name)
+				}
 			}
-			for _, name := range refs {
-				g.edges[Edge{From: nodeID(NodeScan, name, u.pack, u.use), To: tmpl.ID}] = true
+		}
+		texts := []string{gen.Message}
+		for _, file := range gen.Files {
+			texts = append(texts, file.Path)
+			r, pack := u, gen.Pack
+			if file.Pack != "" {
+				r, pack = borrowed[file.Pack], file.Pack // a pack's template rendered with the configuration's own scans
+				g.partials(r, src, start)
 			}
-			included, err := r.set.Includes(out.Template)
-			if err != nil {
-				problems = append(problems, r.locate(err, out.Pos)...)
-				continue
-			}
-			for _, partial := range included {
-				g.edges[Edge{From: nodeID(NodePartial, partial, r.pack, ""), To: tmpl.ID}] = true
+			tmpl := g.add(Node{ID: nodeID(NodeTemplate, file.Template, pack, gen.Use), Kind: NodeTemplate, Path: file.Template, Pack: pack, Use: gen.Use})
+			tmpl.Matched = start != nil && r.pack == "" && within(src.Templates, start.Templates, file.Template)
+			g.edges[Edge{From: tmpl.ID, To: node.ID}] = true
+			problems = append(problems, g.template(r, u.unit, tmpl.ID, file.Template, file.Pos, names)...)
+		}
+		for _, text := range texts {
+			for _, name := range u.set.TextReferences(text, names) {
+				scanned(name)
 			}
 		}
 	}
@@ -147,6 +171,26 @@ func (g *graphBuilder) add(n Node) *Node {
 	}
 	g.nodes[n.ID] = &n
 	return &n
+}
+
+// template adds the edges to the template node id, of the template name in r's set, from the scans of u it refers
+// to, among names, and the partials it includes.
+func (g *graphBuilder) template(r prepared, u unit, id, name string, decl diag.Pos, names []string) diag.List {
+	refs, err := r.set.References(name, names)
+	if err != nil {
+		return r.locate(err, decl)
+	}
+	for _, ref := range refs {
+		g.edges[Edge{From: nodeID(NodeScan, ref, u.pack, u.use), To: id}] = true
+	}
+	included, err := r.set.Includes(name)
+	if err != nil {
+		return r.locate(err, decl)
+	}
+	for _, partial := range included {
+		g.edges[Edge{From: nodeID(NodePartial, partial, r.pack, ""), To: id}] = true
+	}
+	return nil
 }
 
 // partials adds the unit's partial files. Those of a pack are shared by its uses.

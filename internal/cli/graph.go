@@ -27,10 +27,11 @@ func newGraphCommand(opts *globalOptions) *cobra.Command {
 	var from []string
 	cmd := &cobra.Command{
 		Use:   "graph [directories]",
-		Short: "Show which outputs depend on which scans, templates, and partials",
-		Long: `graph prints a Mermaid flowchart of what each derived output depends on: the scans its template reads,
-the template, and the partials the template includes. It reads adder.yaml and the templates, and runs no scan.
-With --from, it shows only what the given files or directories reach, such as the outputs a change can affect.
+		Short: "Show which outputs and generators depend on which scans, templates, and partials",
+		Long: `graph prints a Mermaid flowchart of what each derived output and generator depends on: the scans its
+templates read, the templates, and the partials they include. It reads adder.yaml and the templates, and runs no
+scan. With --from, it shows only what the given files or directories reach, such as the outputs and generators a
+change can affect.
 With directory patterns, such as ./... or ./services/api, it runs over every adder.yaml they match, each a
 subgraph.`,
 		Args: patternArgs,
@@ -128,16 +129,19 @@ func printGraph(w io.Writer, charts []chart) {
 	_, _ = io.WriteString(w, b.String()) // nothing useful can be done when standard output fails
 }
 
-// nodeLabel is what a node shows: a scan's name, kind, and directories, or a path, then the pack and use it
-// comes from.
+// nodeLabel is what a node shows: a scan's name, kind, and directories, a generator's name, or a path, then the
+// pack and use it comes from.
 func nodeLabel(n derive.Node) string {
 	lines := []string{n.Path}
-	if n.Kind == derive.NodeScan {
+	switch n.Kind {
+	case derive.NodeScan:
 		kind := n.ScanKind
 		if len(n.Dirs) > 0 {
 			kind += " in " + strings.Join(n.Dirs, ", ")
 		}
 		lines = []string{n.Name, kind}
+	case derive.NodeGenerator:
+		lines = []string{n.Name, "generator"}
 	}
 	switch {
 	case n.Use != "":
