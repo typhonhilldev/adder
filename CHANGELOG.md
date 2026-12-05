@@ -4,6 +4,10 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `adder graph` shows generators too: what each generator's templates read and include, and the scans its inputs check names against, so `--from` also tells which generators, and which generator tests, a change to a template, partial, or scanned code reaches. In `--format json`, they are nodes of the kind `generator`.
+
 ## [1.5.0] - 2026-12-04
 
 ### Added

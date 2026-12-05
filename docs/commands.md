@@ -10,7 +10,7 @@
 | `adder list` | List the generators and derived outputs. |
 | `adder describe <generator>` | Show a generator's inputs, with the values its scans allow now, and the files it creates. |
 | `adder explain <file>` | Show which output and template produced a file, and whether it is up to date. |
-| `adder graph` | Print a [Mermaid](https://mermaid.js.org) flowchart of what each derived output depends on. `--from` shows only what a change can affect. See [the graph](#the-graph). |
+| `adder graph` | Print a [Mermaid](https://mermaid.js.org) flowchart of what each derived output and generator depends on. `--from` shows only what a change can affect. See [the graph](#the-graph). |
 | `adder mcp` | Serve these commands to coding agents as MCP tools. `--write` adds the ones that write. See [coding agents](agents.md#mcp). |
 | `adder completion <shell>` | Print a completion script for bash, zsh, fish, or powershell. |
 
@@ -54,26 +54,43 @@ adder: 1 derived file is out of date; run 'adder derive' to update it
 
 ## The graph
 
-`adder graph` prints what each derived output depends on, as a Mermaid flowchart that GitHub, GitLab, and most documentation tools render in a `mermaid` code block: the scans its template reads, with their kind and directories, the template, and the partials the template includes.
+`adder graph` prints what each derived output and generator depends on, as a Mermaid flowchart that GitHub, GitLab, and most documentation tools render in a `mermaid` code block: the scans its templates read, with their kind and directories, the templates, and the partials they include. A generator also depends on the scans its inputs take `valuesFrom` or `unique` from, and those its file paths and message refer to.
 
 ```console
 $ adder graph
 flowchart LR
+  generator_driver["driver<br/>generator"]
   output_drivers_2fdrivers_2egen_2ego["drivers/drivers.gen.go"]
   scan_Drivers["Drivers<br/>funcs in drivers/*"]
   template_templates_2fdrivers_2ego_2etmpl["templates/drivers.go.tmpl"]
+  template_templates_2fnew_2fcache_2ego_2etmpl["templates/new/cache.go.tmpl"]
+  template_templates_2fnew_2fdriver_2ego_2etmpl["templates/new/driver.go.tmpl"]
+  scan_Drivers --> generator_driver
   scan_Drivers --> template_templates_2fdrivers_2ego_2etmpl
   template_templates_2fdrivers_2ego_2etmpl --> output_drivers_2fdrivers_2egen_2ego
+  template_templates_2fnew_2fcache_2ego_2etmpl --> generator_driver
+  template_templates_2fnew_2fdriver_2ego_2etmpl --> generator_driver
 ```
 
-`--from` shows only what a file or directory reaches, such as the outputs a change to a template, a partial, or scanned code can affect, and marks what it matched. The file need not exist, so it can be one about to be added:
+`--from` shows only what a file or directory reaches, such as the outputs and generators a change to a template, a partial, or scanned code can affect, and marks what it matched. The file need not exist, so it can be one about to be added:
 
 ```console
 $ adder graph --from drivers/gcs/gcs.go
 ```
 
+A generator's templates reach the generator, so `--from` also names the generator tests to run after changing one:
+
+```console
+$ adder graph --from templates/new/driver.go.tmpl
+flowchart LR
+  generator_driver["driver<br/>generator"]
+  template_templates_2fnew_2fdriver_2ego_2etmpl["templates/new/driver.go.tmpl"]:::from
+  template_templates_2fnew_2fdriver_2ego_2etmpl --> generator_driver
+  classDef from stroke-width:3px
+```
+
 - The graph comes from `adder.yaml` and the templates alone: no scan runs, so it works while the code does not compile, and it is the same on every run. A template that reaches a scan indirectly, such as through `index`, is not connected to it; `adder check` gives the exact answer after the change.
-- A scan no output reads appears on its own. Generators are not in the graph, so such a scan may still be used by one.
+- A scan nothing reads appears on its own. A generator's new files may land in scanned directories, but the graph does not connect them, since their paths depend on the inputs; `adder new --dry-run` lists the outputs a run updates.
 - With `--format json`, the graph is `nodes` and `edges`, for tools that draw it another way. Node ids are stable, but read the other fields rather than parsing them.
 - Nothing but the flowchart goes to standard output, even with `--quiet`, so it can be written to a file.
 
@@ -129,7 +146,7 @@ $ adder new command name=report withTest --dry-run --format json
 | `list` | `generators`, each with `name`, `description`, `pos`, and when they apply `pack`, `use`, and `deprecated`; `outputs`; `problems` |
 | `describe` | `name`, `description`, `inputs`, `files`, `message`, `derive`, `deprecated` when it applies, `inputSchema`, `problems` |
 | `explain` | `path`, `generated`, `source`, `output`, `scans`, `status`, `problems` |
-| `graph` | `nodes`, each with `id`, `kind`, and when they apply `name`, `scanKind`, `dirs`, `path`, `pack`, `use`, and `matched`; `edges`, each with `from`, `to`, and `each` when it applies; `problems` |
+| `graph` | `nodes`, each with `id`, `kind` (`scan`, `template`, `partial`, `output`, or `generator`), and when they apply `name`, `scanKind`, `dirs`, `path`, `pack`, `use`, and `matched`; `edges`, each with `from`, `to`, and `each` when it applies; `problems` |
 | `test` | `tests`, each with `generator`, `name`, `passed`, and `changes`, then `problems` |
 
 - `changes` lists every file in the plan, with its `path` and a `status`: `unchanged`, `created`, `updated`, `skipped`, or `removed`. With `--diff`, a change that writes or removes a file has a `diff`.
