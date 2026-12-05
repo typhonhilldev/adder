@@ -120,11 +120,10 @@ Releases also come as binaries for Linux, macOS, and Windows, through Homebrew w
 - [Coding agents](docs/agents.md): how agents run generators, and an `AGENTS.md` section to copy.
 - [Moving to adder](docs/migrating.md) from a generator of your own.
 - [Compatibility](docs/compatibility.md): what v1.0 promises, and the deprecation policy.
-- [Design](docs/design.md): how adder is built, and why.
 
 ## Status
 
-adder is stable. Since v1.0, the configuration, template data and functions, commands, diagnostic codes, JSON output, and Go API follow semantic versioning, as [compatibility](docs/compatibility.md) describes, and the [changelog](CHANGELOG.md) lists every change. See the [roadmap](ROADMAP.md) for what comes next.
+adder is stable. Since v1.0, the configuration, template data and functions, commands, diagnostic codes, JSON output, and Go API follow semantic versioning, as [compatibility](docs/compatibility.md) describes, and the [changelog](CHANGELOG.md) lists every change.
 
 ## Contributing
 
