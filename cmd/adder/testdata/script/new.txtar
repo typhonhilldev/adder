@@ -59,15 +59,15 @@ Available Commands:
   driver      Add a storage driver
 
 Flags:
-  -h, --help   help for new
+  -h, --help[=true|false]   help for new
 
 Global Flags:
-  -c, --config string   configuration file (default <root>/adder.yaml)
-      --format string   how to report: text, json for one JSON object, github for GitHub Actions annotations, or gitlab for a GitLab Code Quality report (default "text")
-      --json            short for --format json
-  -q, --quiet           print only problems
-      --root string     repository root that scans and outputs are relative to (default: the directory holding adder.yaml, found from the current directory)
-  -v, --verbose         also print unchanged files and how many items each scan found
+  -c, --config string          configuration file (default <root>/adder.yaml)
+      --format string          how to report: text, json for one JSON object, github for GitHub Actions annotations, or gitlab for a GitLab Code Quality report (default "text")
+      --json[=true|false]      short for --format json
+  -q, --quiet[=true|false]     print only problems
+      --root string            repository root that scans and outputs are relative to (default: the directory holding adder.yaml, found from the current directory)
+  -v, --verbose[=true|false]   also print unchanged files and how many items each scan found
 
 Use "adder new [command] --help" for more information about a command.
 -- dryrun.out --
