@@ -203,6 +203,60 @@ func TestCLI(t *testing.T) {
 			stderrContains: []string{"cannot be combined with --format github"},
 		},
 		{
+			name:           "watch with json",
+			args:           func(root string) []string { return []string{"--root", root, "derive", "--watch", "--json"} },
+			wantCode:       ExitUsage,
+			stdoutContains: "--watch derives again and again for a person at a terminal and cannot be combined with --format json",
+		},
+		{
+			name:           "watch with a CI format",
+			args:           func(root string) []string { return []string{"--root", root, "derive", "--watch", "--format", "gitlab"} },
+			wantCode:       ExitUsage,
+			stderrContains: []string{"cannot be combined with --format gitlab"},
+		},
+		{
+			name:           "watch with dry-run",
+			args:           func(root string) []string { return []string{"--root", root, "derive", "--watch", "-n"} },
+			wantCode:       ExitUsage,
+			stderrContains: []string{"cannot be combined with --dry-run or --diff"},
+		},
+		{
+			name:           "watch with diff",
+			args:           func(root string) []string { return []string{"--root", root, "derive", "--watch", "--diff"} },
+			wantCode:       ExitUsage,
+			stderrContains: []string{"cannot be combined with --dry-run or --diff"},
+		},
+		{
+			name: "watch with stdout",
+			args: func(root string) []string {
+				return []string{"--root", root, "derive", "--watch", "--stdout", filepath.Join(root, output)}
+			},
+			wantCode:       ExitUsage,
+			stderrContains: []string{"cannot be combined with --stdout"},
+		},
+		{
+			name:           "watch with out and directory patterns",
+			args:           func(root string) []string { return []string{"derive", "--watch", "./...", "--out", root} },
+			wantCode:       ExitUsage,
+			stderrContains: []string{"--out writes one configuration's outputs and cannot be combined with directory patterns"},
+		},
+		{
+			name: "watch without a configuration",
+			args: func(root string) []string {
+				return []string{"--root", filepath.Join(root, "drivers"), "derive", "--watch"}
+			},
+			wantCode:       ExitError,
+			stderrContains: []string{"[io]"},
+		},
+		{
+			name: "watch with directory patterns that match nothing",
+			args: func(root string) []string {
+				return []string{"derive", "--watch", filepath.Join(root, "drivers") + "/..."}
+			},
+			wantCode:       ExitError,
+			stderrContains: []string{"[no-match]"},
+		},
+		{
 			name: "graph prints its flowchart when quiet",
 			args: func(root string) []string {
 				return []string{"--root", root, "graph", "-q", "--from", filepath.Join(root, "drivers")}

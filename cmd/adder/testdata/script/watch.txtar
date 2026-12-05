@@ -1,0 +1,104 @@
+# derive --watch derives, then derives again whenever a file a run reads changes, until Ctrl-C, which is no
+# failure. Windows has no Ctrl-C to send a process, so internal/cli tests watching there.
+[windows] skip 'kill -INT does not reach a process on Windows'
+
+exec adder derive --watch &watch&
+waitfor drivers/drivers.gen.go s3.New
+
+# A directory the scan's wildcard adds.
+mkdir drivers/gcs
+cp gcs.go drivers/gcs/gcs.go
+waitfor drivers/drivers.gen.go gcs.New
+
+# A change to the template.
+cp drivers.go.tmpl templates/drivers.go.tmpl
+waitfor drivers/drivers.gen.go 'All maps each driver'
+
+kill -INT watch
+wait watch
+cmp stdout watch.out
+cmp stderr watch.err
+
+# Watching is for a person at a terminal.
+exits 2 adder derive --watch --format github
+stderr 'cannot be combined with --format github'
+exits 2 adder derive --watch --diff
+stderr 'cannot be combined with --dry-run or --diff'
+
+-- watch.out --
+created    drivers/drivers.gen.go
+updated    drivers/drivers.gen.go
+updated    drivers/drivers.gen.go
+-- watch.err --
+adder: watching for changes; press Ctrl-C to stop
+-- gcs.go --
+package gcs
+
+import "example.com/storage/driver"
+
+// New returns a driver backed by a Google Cloud Storage bucket.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }
+-- drivers.go.tmpl --
+package drivers
+
+import (
+	"{{ .Module }}/driver"
+{{- range .Drivers }}
+	"{{ .ImportPath }}"
+{{- end }}
+)
+
+// All maps each driver name to its constructor.
+var All = map[string]driver.Factory{
+{{- range .Drivers }}
+	"{{ .Package }}": {{ .Package }}.New,
+{{- end }}
+}
+-- adder.yaml --
+version: 1
+derive:
+  scans:
+    Drivers:
+      dirs: ["drivers/*"]
+      funcs:
+        exported: true
+        name: ^New$
+  outputs:
+    - template: templates/drivers.go.tmpl
+      path: drivers/drivers.gen.go
+-- go.mod --
+module example.com/storage
+
+go 1.26.0
+-- driver/driver.go --
+package driver
+
+// Driver stores and retrieves objects.
+type Driver interface {
+	Get(key string) ([]byte, error)
+}
+
+// Factory creates a Driver from its configuration.
+type Factory func(config map[string]string) (Driver, error)
+-- drivers/s3/s3.go --
+package s3
+
+import "example.com/storage/driver"
+
+// New returns a driver backed by an S3 bucket.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }
+-- templates/drivers.go.tmpl --
+package drivers
+
+import (
+	"{{ .Module }}/driver"
+{{- range .Drivers }}
+	"{{ .ImportPath }}"
+{{- end }}
+)
+
+var All = map[string]driver.Factory{
+{{- range .Drivers }}
+	"{{ .Package }}": {{ .Package }}.New,
+{{- end }}
+}
