@@ -31,6 +31,8 @@ func (p *problems) setProblems(list diag.List) { p.Problems = list }
 type changeReport struct {
 	Path   string      `json:"path"`
 	Status plan.Status `json:"status"`
+	// Generator names the generator whose file it is, for a file adder new creates.
+	Generator string `json:"generator,omitempty"`
 	// Diff is set with --diff for changes that write a file.
 	Diff string `json:"diff,omitempty"`
 }
@@ -62,7 +64,7 @@ type newReport struct {
 func changesReport(changes []plan.Change, withDiff bool) []changeReport {
 	list := make([]changeReport, 0, len(changes))
 	for _, c := range changes {
-		r := changeReport{Path: c.Path, Status: c.Status}
+		r := changeReport{Path: c.Path, Status: c.Status, Generator: c.Generator}
 		if withDiff {
 			r.Diff = string(c.Diff())
 		}

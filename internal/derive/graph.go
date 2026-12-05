@@ -49,7 +49,7 @@ type Node struct {
 	Matched bool `json:"matched,omitempty"`
 }
 
-// Edge runs from a node to one that depends on it.
+// Edge runs from a node to one that depends on it, such as from a generator to those that run it.
 type Edge struct {
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -122,6 +122,10 @@ func Graph(cfg *config.Config, src Sources, start *Start) (*DependencyGraph, err
 					scanned(name)
 				}
 			}
+		}
+		for _, r := range gen.Run {
+			run := cfg.Generators[r.Generator]
+			g.edges[Edge{From: nodeID(NodeGenerator, r.Generator, run.Pack, run.Use), To: node.ID}] = true
 		}
 		texts := []string{gen.Message}
 		for _, file := range gen.Files {

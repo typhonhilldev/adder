@@ -296,6 +296,10 @@ func (c *Config) addUseGenerators(pos positions) diag.List {
 			}
 			from[command] = fmt.Sprintf("pack use %q", useName)
 			gen.Pack, gen.Use = use.Pack, useName
+			gen.Run = slices.Clone(gen.Run)
+			for i, r := range gen.Run {
+				gen.Run[i].Generator = cmp.Or(use.Rename[r.Generator], r.Generator)
+			}
 			gen.Tests = use.Tests[command]
 			names := make(map[string]bool, len(gen.Tests))
 			for i := range gen.Tests {
@@ -421,6 +425,9 @@ func loadPack(pack string, fsys fs.FS, use string, with map[string]any, packs Pa
 	// Positions already name the pack, except those of options given in adder.yaml.
 	problems = diag.From(cfg.validate(pos))
 	problems = append(problems, cfg.checkScanners(packs)...)
+	if len(problems) == 0 {
+		problems = cfg.validateRuns(pos)
+	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Generators)) {
 		if cfg.Generators[name].Tests != nil {
 			problems = append(problems, &diag.Diagnostic{

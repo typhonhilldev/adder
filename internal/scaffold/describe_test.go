@@ -3,6 +3,7 @@ package scaffold
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -75,6 +76,30 @@ func TestDescribe(t *testing.T) {
 	}
 	if !slices.Equal(d.InputSchema.Required, []string{"name"}) {
 		t.Errorf("required = %v, want [name]", d.InputSchema.Required)
+	}
+}
+
+// TestDescribeRuns checks the runs of a generator that only runs others. It has a single case, so it is not a
+// table.
+func TestDescribeRuns(t *testing.T) {
+	cfg, src := describeFixture(t)
+	cfg.Generators["bundle"] = config.Generator{
+		Inputs: map[string]config.Input{"name": {Type: config.InputString}, "cache": {Type: config.InputBool}},
+		Run: []config.Run{
+			{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}", "cache": true}, When: "cache"},
+			{Generator: "driver"},
+		},
+	}
+	d, err := Describe(t.Context(), cfg, src, "bundle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []DescribedRun{
+		{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}", "cache": true}, When: "cache"},
+		{Generator: "driver", Inputs: map[string]any{}},
+	}
+	if !reflect.DeepEqual(d.Runs, want) || len(d.Files) != 0 {
+		t.Errorf("runs = %+v, files = %+v, want %+v and no files", d.Runs, d.Files, want)
 	}
 }
 

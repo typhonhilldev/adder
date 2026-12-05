@@ -1,0 +1,240 @@
+# A generator creates its own files, then runs the generators it names, and derives once. Only its message is
+# printed.
+exec adder new store name=gcs cache
+cmp stdout new.out
+cmp drivers/gcs/gcs.go want/gcs.go
+exists drivers/gcs/cache.go
+exec adder check
+
+# With --json, each new file names the generator it belongs to.
+exec adder new store name=blob --dry-run --json
+cmp stdout new.json
+
+# describe lists the runs as written.
+exec adder describe store
+cmp stdout describe.out
+
+# A value the generator it runs rejects is an invocation mistake, named by the chain of generators.
+exits 2 adder new store name=Bad
+cmp stderr rejected.err
+
+# A generator test compares the files of the generators it runs too.
+exec adder test --update store
+exists testdata/store/plain/configs/example.yaml
+exists testdata/store/plain/drivers/example/example.go
+exec adder test store
+
+# graph shows which generators run which.
+exec adder graph --from templates/new/cache.go.tmpl
+cmp stdout graph.out
+
+# Mistakes in a run are found when the configuration loads.
+exits 1 adder list -c cycle/adder.yaml
+cmp stderr cycle.err
+
+-- new.out --
+created    configs/gcs.yaml
+created    drivers/gcs/gcs.go
+created    drivers/gcs/cache.go
+created    drivers/README.md
+created    drivers/drivers.gen.go
+
+Next, fill in configs/gcs.yaml.
+-- new.json --
+{
+  "generator": "store",
+  "dryRun": true,
+  "changes": [
+    {
+      "path": "configs/blob.yaml",
+      "status": "created",
+      "generator": "store"
+    },
+    {
+      "path": "drivers/blob/blob.go",
+      "status": "created",
+      "generator": "driver"
+    },
+    {
+      "path": "drivers/README.md",
+      "status": "skipped",
+      "generator": "driver"
+    },
+    {
+      "path": "drivers/drivers.gen.go",
+      "status": "updated"
+    }
+  ],
+  "message": "Next, fill in configs/blob.yaml.",
+  "warnings": [],
+  "problems": []
+}
+-- describe.out --
+store: Add a driver with its configuration
+
+inputs
+  cache  bool    Cache the driver
+  name   string  Store name (required)
+files
+  configs/{{ .Inputs.name }}.yaml  from templates/new/config.yaml.tmpl
+runs
+  driver  cache="{{ .Inputs.cache }}" name="{{ .Inputs.name }}" summary="is configured in configs/{{ .Inputs.name }}.yaml"
+
+Derived outputs are updated in the same run.
+-- rejected.err --
+adder.yaml:51:9: store → driver: input name "Bad" does not match [a-z][a-z0-9]* [invalid-input]
+	hint: Driver name, used as the package name
+-- graph.out --
+flowchart LR
+  generator_driver["driver<br/>generator"]
+  generator_store["store<br/>generator"]
+  template_templates_2fnew_2fcache_2ego_2etmpl["templates/new/cache.go.tmpl"]:::from
+  generator_driver --> generator_store
+  template_templates_2fnew_2fcache_2ego_2etmpl --> generator_driver
+  classDef from stroke-width:3px
+-- cycle.err --
+cycle/adder.yaml:6:28: generator "b": run 1: no generator is called "c" [invalid-value]
+	hint: generators: a, b
+cycle/adder.yaml:6:12: generator "b": run 0: generator "a" runs itself: a → b → a [invalid-value]
+	hint: a generator cannot run itself, directly or through the generators it runs
+-- want/gcs.go --
+// Package gcs is a driver that is configured in configs/gcs.yaml. Licensed under Apache-2.0.
+package gcs
+
+import "example.com/storage/driver"
+
+// New returns a gcs driver.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }
+-- cycle/adder.yaml --
+version: 1
+generators:
+  a:
+    run: [{generator: b}]
+  b:
+    run: [{generator: a}, {generator: c}]
+-- adder.yaml --
+version: 1
+vars:
+  License: Apache-2.0
+derive:
+  scans:
+    Drivers:
+      dirs: ["drivers/*"]
+      funcs:
+        exported: true
+        name: ^New$
+  outputs:
+    - template: templates/drivers.go.tmpl
+      path: drivers/drivers.gen.go
+generators:
+  driver:
+    description: Add a storage driver
+    inputs:
+      name:
+        help: Driver name, used as the package name
+        pattern: "[a-z][a-z0-9]*"
+        unique: Drivers.Package
+      summary:
+        help: One-line description for the package documentation
+        default: stores objects
+      cache:
+        type: bool
+        help: Add an in-memory cache in front of the driver
+    files:
+      - template: templates/new/driver.go.tmpl
+        path: drivers/{{ .Inputs.name }}/{{ .Inputs.name }}.go
+      - template: templates/new/cache.go.tmpl
+        path: drivers/{{ .Inputs.name }}/cache.go
+        when: cache
+      - template: templates/new/README.md.tmpl
+        path: drivers/README.md
+        ifExists: skip
+    message: |
+      Next, implement New in drivers/{{ .Inputs.name }}/{{ .Inputs.name }}.go.
+  store:
+    description: Add a driver with its configuration
+    inputs:
+      name:
+        help: Store name
+      cache:
+        type: bool
+        help: Cache the driver
+    files:
+      - template: templates/new/config.yaml.tmpl
+        path: configs/{{ .Inputs.name }}.yaml
+    run:
+      - generator: driver
+        inputs:
+          name: "{{ .Inputs.name }}"
+          summary: is configured in configs/{{ .Inputs.name }}.yaml
+          cache: "{{ .Inputs.cache }}"
+    message: Next, fill in configs/{{ .Inputs.name }}.yaml.
+    tests:
+      - {name: plain, inputs: {name: example}, want: testdata/store/plain}
+-- driver/driver.go --
+package driver
+
+// Driver stores and retrieves objects.
+type Driver interface {
+	Get(key string) ([]byte, error)
+}
+
+// Factory creates a Driver from its configuration.
+type Factory func(config map[string]string) (Driver, error)
+-- drivers/local/local.go --
+package local
+
+import "example.com/storage/driver"
+
+// New returns a driver backed by the local filesystem.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }
+
+// NewOptions is not a constructor and is not registered.
+func NewOptions() {}
+-- drivers/s3/s3.go --
+package s3
+
+import "example.com/storage/driver"
+
+// New returns a driver backed by an S3 bucket.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }
+
+func newClient() {}
+-- go.mod --
+module example.com/storage
+
+go 1.26.0
+-- templates/drivers.go.tmpl --
+package drivers
+
+import (
+	"{{ .Module }}/driver"
+{{- range .Drivers }}
+	"{{ .ImportPath }}"
+{{- end }}
+)
+
+// All maps each driver name to its constructor.
+var All = map[string]driver.Factory{
+{{- range .Drivers }}
+	"{{ .Package }}": {{ .Package }}.New,
+{{- end }}
+}
+-- templates/new/config.yaml.tmpl --
+driver: {{ .Inputs.name }}
+-- templates/new/README.md.tmpl --
+# Drivers
+
+Each directory holds one driver.
+-- templates/new/cache.go.tmpl --
+package {{ .Inputs.name }}
+
+type cache struct{ entries map[string][]byte }
+-- templates/new/driver.go.tmpl --
+// Package {{ .Inputs.name }} is a driver that {{ .Inputs.summary }}. Licensed under {{ .Vars.License }}.
+package {{ .Inputs.name }}
+
+import "{{ .Module }}/driver"
+
+// New returns a {{ .Inputs.name }} driver.
+func New(config map[string]string) (driver.Driver, error) { return nil, nil }

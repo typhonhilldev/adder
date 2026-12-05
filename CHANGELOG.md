@@ -6,6 +6,7 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ### Added
 
+- A generator can run other generators with `run`, so a component made of several, such as a resource with its handler and model, is one `adder new`, and a repository can build on a pack's generator without copying it. Each runs with the inputs given to it, which are templates of the running generator's data, and everything is planned and written at once. `adder describe` lists the runs, `adder new --format json` names the generator of each file, generator tests compare every file, and `adder graph` shows which generators run which.
 - `adder graph` shows generators too: what each generator's templates read and include, and the scans its inputs check names against, so `--from` also tells which generators, and which generator tests, a change to a template, partial, or scanned code reaches. In `--format json`, they are nodes of the kind `generator`.
 
 ## [1.5.0] - 2026-12-04

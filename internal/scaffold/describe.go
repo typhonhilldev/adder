@@ -16,6 +16,7 @@ type Description struct {
 	Description string           `json:"description"`
 	Inputs      []DescribedInput `json:"inputs"`
 	Files       []DescribedFile  `json:"files"`
+	Runs        []DescribedRun   `json:"runs"`
 	Message     string           `json:"message"` // the message template as written
 	Derive      bool             `json:"derive"`
 	// Deprecated says what to use instead of the generator, when it is deprecated.
@@ -53,6 +54,15 @@ type DescribedFile struct {
 	When     string `json:"when,omitempty"`
 	Unless   string `json:"unless,omitempty"`
 	IfExists string `json:"ifExists"`
+}
+
+// DescribedRun is a generator the generator runs.
+type DescribedRun struct {
+	Generator string `json:"generator"`
+	// Inputs are the inputs it gives the generator, as written: templates, or true or false.
+	Inputs map[string]any `json:"inputs"`
+	When   string         `json:"when,omitempty"`
+	Unless string         `json:"unless,omitempty"`
 }
 
 // InputSchema is a JSON Schema for the object adder new --inputs accepts, the shape MCP uses for tool inputs.
@@ -95,6 +105,7 @@ func Describe(ctx context.Context, cfg *config.Config, src derive.Sources, name 
 		Description: gen.Description,
 		Inputs:      []DescribedInput{},
 		Files:       []DescribedFile{},
+		Runs:        []DescribedRun{},
 		Message:     gen.Message,
 		Derive:      gen.Derive == nil || *gen.Derive,
 		Deprecated:  gen.Deprecated,
@@ -116,6 +127,13 @@ func Describe(ctx context.Context, cfg *config.Config, src derive.Sources, name 
 	}
 	for _, f := range gen.Files {
 		d.Files = append(d.Files, DescribedFile{Template: f.Template, Pack: cmp.Or(f.Pack, gen.Pack), Path: f.Path, When: f.When, Unless: f.Unless, IfExists: f.IfExists})
+	}
+	for _, r := range gen.Run {
+		inputs := r.Inputs
+		if inputs == nil {
+			inputs = map[string]any{}
+		}
+		d.Runs = append(d.Runs, DescribedRun{Generator: r.Generator, Inputs: inputs, When: r.When, Unless: r.Unless})
 	}
 	return d, nil
 }

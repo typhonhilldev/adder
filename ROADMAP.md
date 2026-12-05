@@ -102,7 +102,7 @@ Status: ✅ available · 🔜 planned for the launch, when adder is published as
 | Inputs as `name=value` arguments, from a JSON file, or from standard input, never clashing with adder's flags | ✅ |
 | Interactive prompts for missing inputs when running in a terminal ([design 29](docs/design.md#29-prompts-for-missing-inputs)) | ✅ |
 | Generator tests: render a generator with sample inputs and compare to golden files ([design 30](docs/design.md#30-generator-tests)) | ✅ |
-| Composing generators, where one generator runs another | 🔜 launch |
+| Composing generators, where one generator runs another ([design 51](docs/design.md#51-composing-generators-planned-launch)) | 🔜 launch |
 
 ### Discovery and agents
 
