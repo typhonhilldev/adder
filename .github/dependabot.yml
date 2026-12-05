@@ -8,6 +8,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # init, analyze, and upload-sarif must be one version, or analyze fails.
+      codeql-action:
+        patterns:
+          - github/codeql-action*
   - package-ecosystem: docker
     directory: /
     schedule:
