@@ -230,19 +230,64 @@ func Reads(fsys fs.FS, s config.Scan, name string, dir bool) bool {
 		}
 		return slices.ContainsFunc(s.Dirs, func(pattern string) bool { return holds(fsys, ".", segments(pattern), segments(name), true) })
 	}
-	base := path.Base(name)
-	switch {
-	case s.Scanner != nil:
-	case s.Files != nil:
-		if strings.HasPrefix(base, ".") || (s.Files.Name.Regexp != nil && !s.Files.Name.MatchString(base)) {
-			return false
-		}
-	case !strings.HasSuffix(base, ".go"), !s.IncludeTests && strings.HasSuffix(base, "_test.go"):
+	if !lists(s, path.Base(name)) {
 		return false
 	}
 	parent := path.Dir(name)
 	return !excluded(parent, s.Exclude) &&
 		slices.ContainsFunc(s.Dirs, func(pattern string) bool { return holds(fsys, ".", segments(pattern), segments(parent), false) })
+}
+
+// lists reports whether the scan lists a file called base in the directories it reads, by the file's kind.
+func lists(s config.Scan, base string) bool {
+	switch {
+	case s.Scanner != nil:
+		return true
+	case s.Files != nil:
+		return !strings.HasPrefix(base, ".") && (s.Files.Name.Regexp == nil || s.Files.Name.MatchString(base))
+	default:
+		return strings.HasSuffix(base, ".go") && (s.IncludeTests || !strings.HasSuffix(base, "_test.go"))
+	}
+}
+
+// Inputs calls visit with each file in fsys that the scan reads, as a slash-separated path, and with each
+// directory it reads them from, whose entry is nil: the directories its patterns match as they are now, without
+// the excluded ones, and their files of the kind it lists. A type-aware scan reads the Go files below the root
+// too, since the imports of its packages count, and a scanner without dirs may read any file; both skip the
+// directories wildcards skip. Directories that cannot be read are left out.
+func Inputs(fsys fs.FS, s config.Scan, visit func(name string, file fs.DirEntry)) {
+	if s.TypeCheck || (s.Scanner != nil && len(s.Dirs) == 0) {
+		_ = fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return nil
+			case d.IsDir():
+				if name != "." && (Ignored(d.Name()) || Boundary(fsys, name)) {
+					return fs.SkipDir
+				}
+			case d.Type().IsRegular() && lists(s, d.Name()):
+				visit(name, d)
+			}
+			return nil
+		})
+	}
+	l := newListing(fsys)
+	for _, pattern := range s.Dirs {
+		var dirs []string
+		_ = walkPattern(l, ".", segments(pattern), &dirs)
+		for _, dir := range dirs {
+			entries, err := l.read(dir)
+			if err != nil || excluded(dir, s.Exclude) {
+				continue
+			}
+			visit(dir, nil)
+			for _, entry := range entries {
+				if entry.Type().IsRegular() && lists(s, entry.Name()) {
+					visit(path.Join(dir, entry.Name()), entry)
+				}
+			}
+		}
+	}
 }
 
 // holds reports whether pattern matches the directory name below dir as walkPattern would, wildcards skipping the

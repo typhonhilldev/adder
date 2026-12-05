@@ -4,6 +4,10 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `adder derive --watch` derives, then derives again whenever a file a run reads changes, until Ctrl-C, so derived files follow templates and code as you edit them. It watches `adder.yaml`, the templates, partials, and scanned directories, and the outputs, putting back an output edited by hand. A problem is printed and watching goes on, and with directory patterns, a change runs only the configurations that read it. It polls, so it works the same on every operating system, on network file systems, and in containers.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

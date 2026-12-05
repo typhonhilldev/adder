@@ -16,6 +16,7 @@ func newDeriveCommand(opts *globalOptions) *cobra.Command {
 	var derived derive.Options
 	var showDiff bool
 	var stdout string
+	var watch bool
 	cmd := &cobra.Command{
 		Use:   "derive [directories]",
 		Short: "Rebuild files derived from the repository's source code",
@@ -23,9 +24,23 @@ func newDeriveCommand(opts *globalOptions) *cobra.Command {
 
 Files whose content has not changed are left untouched. With directory patterns, such as ./... or
 ./services/api, it runs over every adder.yaml they match. With --stdout, it prints one output file's content
-instead, and writes nothing.`,
+instead, and writes nothing. With --watch, it derives again whenever a file it reads changes, until Ctrl-C.`,
 		Args: patternArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if watch {
+				var other string
+				switch {
+				case stdout != "":
+					other = "--stdout"
+				case derived.DryRun || showDiff:
+					other = "--dry-run or --diff"
+				case opts.format != formatText:
+					other = "--format " + opts.format
+				}
+				if other != "" {
+					return &usageError{fmt.Errorf("--watch derives again and again for a person at a terminal and cannot be combined with %s", other), cmd.CommandPath()}
+				}
+			}
 			if stdout != "" {
 				var other string
 				switch {
@@ -46,6 +61,9 @@ instead, and writes nothing.`,
 			derived.DryRun = derived.DryRun || showDiff
 			if derived.OutDir != "" && len(args) > 0 {
 				return &usageError{errors.New("--out writes one configuration's outputs and cannot be combined with directory patterns"), cmd.CommandPath()}
+			}
+			if watch {
+				return watchDerive(cmd, opts, args, derived)
 			}
 			newReport := func() report { return &deriveReport{DryRun: derived.DryRun, Changes: []changeReport{}} }
 			return runConfigs(cmd, opts, args, newReport, func(run configRun, r report) error {
@@ -80,6 +98,7 @@ instead, and writes nothing.`,
 	cmd.Flags().BoolVarP(&derived.DryRun, "dry-run", "n", false, "show what would change without writing anything")
 	cmd.Flags().BoolVar(&showDiff, "diff", false, "also show each change as a unified diff; implies --dry-run")
 	cmd.Flags().StringVar(&stdout, "stdout", "", "print the content of this output file instead of writing anything")
+	cmd.Flags().BoolVar(&watch, "watch", false, "derive again whenever a file a run reads changes, until Ctrl-C")
 	_ = cmd.RegisterFlagCompletionFunc("stdout", completeOutputs(opts, plan.Removed))
 	return cmd
 }
