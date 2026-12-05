@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -157,6 +158,9 @@ func printDescription(w io.Writer, d *scaffold.Description) {
 		fmt.Fprintf(tw, "  %s\t%s\t%s\n", in.Name, in.Type, inputNotes(in))
 	}
 	fmt.Fprintln(tw, "files")
+	if len(d.Files) == 0 {
+		fmt.Fprintln(tw, "  none")
+	}
 	for _, f := range d.Files {
 		from := "from " + f.Template
 		if f.Pack != "" {
@@ -172,6 +176,26 @@ func printDescription(w io.Writer, d *scaffold.Description) {
 			from += ", skipped if it exists"
 		}
 		fmt.Fprintf(tw, "  %s\t%s\n", f.Path, from)
+	}
+	if len(d.Runs) > 0 {
+		fmt.Fprintln(tw, "runs")
+	}
+	for _, r := range d.Runs {
+		var given []string
+		for _, key := range slices.Sorted(maps.Keys(r.Inputs)) {
+			value := fmt.Sprint(r.Inputs[key])
+			if s, ok := r.Inputs[key].(string); ok {
+				value = strconv.Quote(s)
+			}
+			given = append(given, key+"="+value)
+		}
+		switch {
+		case r.When != "":
+			given = append(given, "when "+r.When)
+		case r.Unless != "":
+			given = append(given, "unless "+r.Unless)
+		}
+		fmt.Fprintf(tw, "  %s\t%s\n", r.Generator, strings.Join(given, " "))
 	}
 	_ = tw.Flush() // nothing useful can be done when standard output fails
 	if d.Derive {

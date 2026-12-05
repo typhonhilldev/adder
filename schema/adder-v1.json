@@ -155,7 +155,7 @@
     "generator": {
       "description": "A command that creates files from templates, run as adder new <name>.",
       "type": "object",
-      "required": ["files"],
+      "anyOf": [{"required": ["files"]}, {"required": ["run"]}],
       "additionalProperties": false,
       "properties": {
         "description": {"description": "Shown in adder new.", "type": "string"},
@@ -166,6 +166,7 @@
           "additionalProperties": {"$ref": "#/definitions/input"}
         },
         "files": {"description": "The files the generator creates.", "type": "array", "minItems": 1, "items": {"$ref": "#/definitions/file"}},
+        "run": {"description": "Generators the generator runs after creating its own files, in order.", "type": "array", "minItems": 1, "items": {"$ref": "#/definitions/run"}},
         "message": {"description": "A template printed after the files are created, such as next steps.", "type": "string"},
         "derive": {"description": "false skips updating derived outputs.", "type": "boolean"},
         "tests": {"description": "Sample inputs and the files the generator should create from them, for adder test.", "type": "array", "items": {"$ref": "#/definitions/test"}},
@@ -199,6 +200,24 @@
         "when": {"allOf": [{"$ref": "#/definitions/inputName"}], "description": "A bool input that includes the file."},
         "unless": {"allOf": [{"$ref": "#/definitions/inputName"}], "description": "A bool input that excludes the file."},
         "ifExists": {"description": "fail, the default, or skip for a file that may already exist. adder never overwrites a file.", "enum": ["fail", "skip"]}
+      }
+    },
+    "run": {
+      "description": "A generator to run, with the inputs to give it.",
+      "type": "object",
+      "required": ["generator"],
+      "additionalProperties": false,
+      "properties": {
+        "generator": {"allOf": [{"$ref": "#/definitions/command"}], "description": "The generator's command name, or in pack.yaml, its name in the pack."},
+        "inputs": {
+          "description": "The inputs to give it, by name: templates rendered with this generator's data and read as name=value arguments, or true or false.",
+          "type": ["object", "null"],
+          "propertyNames": {"$ref": "#/definitions/inputName"},
+          "additionalProperties": {"type": ["string", "boolean"]},
+          "examples": [{"name": "{{ .Inputs.name }}"}]
+        },
+        "when": {"allOf": [{"$ref": "#/definitions/inputName"}], "description": "A bool input that includes the run."},
+        "unless": {"allOf": [{"$ref": "#/definitions/inputName"}], "description": "A bool input that excludes the run."}
       }
     },
     "test": {

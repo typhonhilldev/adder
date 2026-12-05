@@ -1190,6 +1190,67 @@ flowchart LR
 | Leaving out the templates of files with `when` or `unless` | Whether a file is created depends on the inputs, and a change to its template reaches the generator either way. |
 | A flag to show or hide generators | `--from` already cuts the graph to what a change reaches, and readers of the JSON skip the kinds they do not need. |
 
+### 51. Composing generators (planned, launch)
+
+A generator can run other generators, so a component made of several, such as a resource with its handler and model, is one `adder new`, and a repository can build on a pack's generator without copying it.
+
+```yaml
+generators:
+  resource:
+    description: Add a REST resource
+    inputs:
+      name: {pattern: ^[a-z][a-z0-9]*$, unique: Handlers.Package}
+      cache: {type: bool}
+    run:
+      - generator: handler
+        inputs: {name: "{{ .Inputs.name }}", method: GET}
+      - generator: cache-driver
+        inputs: {name: "{{ .Inputs.name }}"}
+        when: cache
+    files:
+      - template: templates/new/model.go.tmpl
+        path: models/{{ .Inputs.name }}.go
+    message: Next, write the model in models/{{ .Inputs.name }}.go.
+```
+
+```console
+$ adder new resource name=users cache
+created    models/users.go
+created    handlers/users/users.go
+created    drivers/users/users.go
+updated    handlers/handlers.gen.go
+updated    drivers/drivers.gen.go
+
+Next, write the model in models/users.go.
+```
+
+- **`run`** lists the generators to run, each with `generator`, `inputs`, and `when` or `unless`, which name a bool input of the running generator, as on files. A generator has `files`, `run`, or both. Each runs as a whole, as `adder new` would run it: its inputs and their checks, its files with their `when`, `unless`, and `ifExists`, and its own runs, to any depth. A generator can be run more than once, with other inputs, by listing it again.
+- **Which generators.** In `adder.yaml`, `generator` is a command name, so a pack use's generator is named as `rename` makes it. In `pack.yaml`, it is a generator of the same pack, by its name there, so a use's `rename` never breaks the pack's runs. A pack cannot run the repository's generators or another pack's, and a configuration cannot run another configuration's ([decision 40](#40-multiple-configurations)).
+- **Inputs.** Each value is a template, rendered with the running generator's data, and the result means what it would after `name=` on the command line: a bool input takes `true` or `false`, read as arguments are. A YAML `true` or `false` is taken as it is. A generator gets only the inputs its run gives; nothing passes by name, and the others keep their defaults.
+- **Checked when the configuration loads.** `generator` must name a generator, with the generators it can name as a hint; every input given must be declared, and its value, when it holds no `{{`, must match the input's `pattern` and `values`; runs must not form a cycle, reported at the run that closes it with the chain, such as `resource → handler → resource`; each a problem `invalid-value`. A required input not given is `missing-field`. Running a deprecated generator, or giving a deprecated input, is a `deprecated` warning at the run.
+- **One plan.** Every generator of the run goes into the one plan `adder new` builds ([decision 19](#19-scaffolding-with-adder-new)), and nothing is written unless all of it succeeds. Derive runs once, over every new file, as the `derive` of the generator named on the command line says; the others' `derive` has no effect. The plan lists the generator's own files, then those of each run in the order of `run`, depth first, then the derived outputs.
+- **Against the repository as it is.** Each generator checks its inputs, with `unique` and `valuesFrom`, and its files' `ifExists`, against the repository before the run, not with the files the others create, which are laid over it for derive alone. A path created twice in one plan is `duplicate-path`, even by two files with `ifExists: skip`.
+- **A value a generator rejects** is `invalid-input` with exit code 2, as for a mistyped argument, since the typed values led to it, and the message names the chain, such as `resource → handler: input name "users_api" does not match ^[a-z]+$`.
+- **Output.** Only the message of the generator named on the command line is rendered and printed, and prompts ask only for its inputs ([decision 29](#29-prompts-for-missing-inputs)). With `--format json`, each change for a generator's file has `generator`, the command name of the generator it belongs to; derived outputs have none. The text output is unchanged.
+- **Discovery.** `adder describe` lists `runs`, each with `generator`, `inputs` as written, and `when` or `unless`, while `files` stays the generator's own, since what the others create depends on the values. `adder mcp`'s `describe` returns them too.
+- **Tests.** A generator test's golden files hold every file its run creates, those of the generators it runs included ([decision 30](#30-generator-tests)).
+- **Graph.** An edge runs from each generator to every generator that runs it, whatever the run's `when` or `unless` ([decision 50](#50-generators-in-the-graph-planned-launch)), so `--from` a generator's template also reaches the generators that run it.
+
+**Why:** a component made of several generators took one `adder new` each, with the same values typed again, and a repository that wanted a pack's generator with files of its own had to copy the generator, which then stopped following the pack.
+
+| Considered | Why not |
+| --- | --- |
+| Shared lists of files, like partials for generators | The shared files see the running generator's inputs, so generators that name an input differently cannot share them, and the pieces cannot be run or tested on their own. |
+| `extends`, inheriting a generator's inputs and files | It needs overrides, which packs leave out on purpose ([decision 41](#41-generator-packs)), and a change to the base changes every generator built on it. |
+| Runs as entries of `files`, told apart by `generator` | One list would hold two kinds of entry, and `path` and `ifExists` would mean nothing for half of them. |
+| Passing inputs on by name, so `name` reaches every generator with a `name` input | Renaming an input of a generator would silently change what those running it pass. |
+| One level of runs | It needs the same cycle check, for a generator that runs itself, and stops a repository from wrapping a pack's generator that runs others. |
+| Every message, in the order of the run | Several paragraphs of next steps, each written for its generator alone, where the generator named on the command line can say them once for the whole run. |
+| Checking each generator against the files the earlier ones create | The order of `run` would change the result, and `unique` would reject the name a run's own files just used. |
+| Allowing two files with `ifExists: skip` and the same content at one path | No generator needs it yet, and allowing it later turns a problem into a success, as a release may; the reverse may not. |
+| Running generators of another pack or configuration | A pack sees only itself and the repository its uses ([decision 41](#41-generator-packs)), and each configuration stands alone. |
+| Another exit code when a generator rejects a value another passes | Whether the configuration or the typed value is wrong would be a guess; with one code and status, scripts and agents handle every input problem alike. |
+
 ## Compatibility
 
 From v1.0, semantic versioning covers the `adder.yaml` and `pack.yaml` schemas, template data and functions, the generated-code header, commands and flags, diagnostic codes, exit codes, JSON output, and the root package's Go API. It does not cover the wording of messages or gofmt's formatting. [`compatibility.md`](compatibility.md) states each promise, its exceptions, and the deprecation and Go version policies, and tests named `TestFrozen...` pin the lists it freezes.
