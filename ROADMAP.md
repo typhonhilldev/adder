@@ -135,6 +135,7 @@ Status: ✅ available · 🔜 planned for the launch, when adder is published as
 | `--quiet`, `--verbose`, and `NO_COLOR` support ([design 32](docs/design.md#32-terminal-output)) | ✅ |
 | `adder derive --watch` for a fast edit loop | 🔜 launch |
 | `adder graph`: a Mermaid diagram of which outputs depend on which scans and templates ([design 49](docs/design.md#49-a-dependency-graph)) | ✅ |
+| Generators in `adder graph`, so it shows which generators a change reaches ([design 50](docs/design.md#50-generators-in-the-graph-planned-launch)) | 🔜 launch |
 
 ### Integrations
 

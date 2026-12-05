@@ -512,6 +512,30 @@ func TestReferences(t *testing.T) {
 	}
 }
 
+func TestTextReferences(t *testing.T) {
+	set, err := NewSet(fstest.MapFS{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"Drivers", "Handlers", "Name"}
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "fields, variables, and functions", text: `{{ len .Drivers }} {{ toUpper $.Handlers.Name }} {{ .Inputs.name }}`, want: []string{"Drivers", "Handlers"}},
+		{name: "plain text", text: "drivers/x.go", want: []string{}},
+		{name: "text that does not parse", text: "{{ .Drivers", want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := set.TextReferences(tt.text, names); !slices.Equal(got, tt.want) {
+				t.Errorf("TextReferences() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestIncludes(t *testing.T) {
 	fsys := fstest.MapFS{
 		"partials/license.tmpl": {Data: []byte(`{{ define "license" }}// {{ .Vars.License }}{{ end }}`)},
