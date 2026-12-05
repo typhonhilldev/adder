@@ -137,7 +137,41 @@ Warnings, such as the use of something [deprecated](compatibility.md#deprecation
 adder.yaml:3:3: warning: generator "driver" is deprecated: use adder new store [deprecated]
 ```
 
-The codes are listed in [design 4](design.md#4-structured-diagnostics).
+The codes are stable, so tools can rely on them, while the messages may change:
+
+| Code | Meaning |
+| --- | --- |
+| `error` | A problem without a more specific code. |
+| `io` | A file could not be read or written. |
+| `yaml-syntax` | `adder.yaml` is not valid YAML. |
+| `unknown-field` | `adder.yaml` has a key adder does not recognize. |
+| `invalid-value` | A value has the wrong type or is malformed, such as an invalid pattern. |
+| `missing-field` | A required setting is absent. |
+| `unsupported-version` | The configuration declares a schema version this release does not understand. |
+| `invalid-name` | A scan, var, generator, input, or pack use name does not have the required form. |
+| `reserved-name` | A scan name collides with data adder provides: `Module`, `Vars`, `Inputs`, `Item`, or `Options`. |
+| `unsafe-path` | A path is absolute, escapes its root, uses backslashes, or goes through a symbolic link. |
+| `duplicate-path` | Two outputs write the same file. |
+| `duplicate-name` | A name is taken twice, such as two generator tests with one name, a generator a pack use adds under a name already taken, or two partials defining one template. |
+| `no-match` | A scan's directory pattern matched no directories, a partial pattern matched no files, or `derive --stdout` was given a file that no output writes. |
+| `go-syntax` | A scanned Go file does not parse. |
+| `template-syntax` | A template does not parse. |
+| `template-exec` | A template failed while rendering, for example by referencing a missing field. |
+| `invalid-output` | A template rendered Go that does not parse. |
+| `invalid-directive` | An `//adder:` directive is malformed or repeated on one declaration. |
+| `unknown-generator` | `adder new` was given a generator that `adder.yaml` does not declare. |
+| `missing-input` | A required generator input was not given. |
+| `invalid-input` | A generator input has the wrong type, fails a restriction, or is not declared. |
+| `file-exists` | A file already exists where adder would write: a generator's new file, an output's path holding a file adder did not generate, or the `adder.yaml` that `adder init` writes. |
+| `usage` | With `--json`, adder was invoked incorrectly, such as with an unknown flag. |
+| `golden-mismatch` | A generator test's files differ from its golden files. |
+| `type-check` | A type-aware scan could not load its packages: code that does not type check, a missing dependency, or no `go` command. |
+| `unknown-pack` | The configuration uses a pack that adder was not built with. |
+| `invalid-pack` | A pack cannot be registered, such as a duplicate pack, function, or scanner name. |
+| `unknown-scanner` | A scan names a scanner that no pack provides. |
+| `scanner` | A custom scanner failed. |
+| `interrupted` | The command was interrupted, such as by Ctrl-C. |
+| `deprecated` | A warning, not a problem: something deprecated was used, and still works ([deprecation](compatibility.md#deprecation)). |
 
 ## JSON output
 

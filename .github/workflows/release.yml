@@ -1,7 +1,7 @@
 name: Release
 
-# A v* tag publishes a release with GoReleaser, as docs/design.md decision 33 describes. A pull request that
-# changes how releases are built runs the same build as a snapshot, which publishes nothing.
+# A v* tag publishes a release with GoReleaser: signed, reproducible archives, the image, and the Homebrew cask.
+# A pull request that changes how releases are built runs the same build as a snapshot, which publishes nothing.
 on:
   push:
     tags: ["v*"]

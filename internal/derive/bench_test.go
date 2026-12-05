@@ -14,7 +14,7 @@ import (
 
 var budget = flag.Bool("budget", false, "fail when derive is far slower than its performance budget")
 
-// The performance budget for deriving a large repository, from design decision 36. TestBudget fails above
+// The performance budget for deriving a large repository. TestBudget fails above
 // four times the budget, which catches order-of-magnitude slowdowns without failing on noisy timing.
 const (
 	largePackages   = 1000

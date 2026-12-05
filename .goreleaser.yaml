@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Releases, as docs/design.md decision 33 describes. The release workflow runs this for each v* tag.
+# Releases: reproducible archives with SBOMs and signed checksums, a signed image, and the Homebrew cask. The release
+# workflow runs this for each v* tag.
 version: 2
 
 # Releases are on GitHub, whatever other tokens the environment has.
