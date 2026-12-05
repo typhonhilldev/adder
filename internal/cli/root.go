@@ -88,18 +88,9 @@ func (o *globalOptions) load() (*config.Config, string, error) {
 
 // loadFrom is load, finding adder.yaml from dir rather than the current directory.
 func (o *globalOptions) loadFrom(dir string) (*config.Config, string, error) {
-	root, path := o.root, o.config
-	switch {
-	case path == "" && root == "":
-		found, err := config.Find(dir)
-		if err != nil {
-			return nil, "", err
-		}
-		root, path = filepath.Dir(found), found
-	case path == "":
-		path = filepath.Join(root, config.FileName)
-	case root == "":
-		root = filepath.Dir(path)
+	root, path, err := o.configFile(dir)
+	if err != nil {
+		return nil, "", err
 	}
 	o.loadedRoot, o.loadedConfig = root, path
 	cfg, err := config.Load(path, o.packs)
@@ -107,6 +98,24 @@ func (o *globalOptions) loadFrom(dir string) (*config.Config, string, error) {
 		o.warnings.Add(cfg.Warnings...)
 	}
 	return cfg, root, err
+}
+
+// configFile returns the repository root and the configuration file that loadFrom loads.
+func (o *globalOptions) configFile(dir string) (root, path string, err error) {
+	root, path = o.root, o.config
+	switch {
+	case path == "" && root == "":
+		found, err := config.Find(dir)
+		if err != nil {
+			return "", "", err
+		}
+		return filepath.Dir(found), found, nil
+	case path == "":
+		path = filepath.Join(root, config.FileName)
+	case root == "":
+		root = filepath.Dir(path)
+	}
+	return root, path, nil
 }
 
 // Main runs adder built with packs on args, reading stdin and writing to stdout and stderr, and returns the

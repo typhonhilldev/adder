@@ -893,3 +893,99 @@ func TestReads(t *testing.T) {
 		})
 	}
 }
+
+func TestInputs(t *testing.T) {
+	fsys := fstest.MapFS{
+		"go.mod":                    file("module example.com/m\n"),
+		"main.go":                   file("package main\n"),
+		"drivers/drivers.go":        file("package drivers\n"),
+		"drivers/s3/s3.go":          file("package s3\n"),
+		"drivers/s3/s3_test.go":     file("package s3\n"),
+		"drivers/s3/README.md":      file("s3\n"),
+		"drivers/legacy/old.go":     file("package legacy\n"),
+		"drivers/testdata/t.go":     file("package testdata\n"),
+		"drivers/nested/go.mod":     file("module example.com/nested\n"),
+		"drivers/nested/n.go":       file("package nested\n"),
+		"drivers/link":              {Data: []byte("s3"), Mode: fs.ModeSymlink},
+		"db/migrations/1_init.sql":  file("create table t;\n"),
+		"db/migrations/.keep.sql":   file(""),
+		"db/migrations/notes.txt":   file("notes\n"),
+		"internal/legacy/x/x.go":    file("package x\n"),
+		"internal/legacy/README.md": file("old\n"),
+		".git/HEAD":                 file("ref: refs/heads/main\n"),
+	}
+	tests := []struct {
+		name string
+		scan config.Scan
+		// want lists the files visited, and the directories, ending in a slash.
+		want []string
+	}{
+		{
+			name: "the Go files of the matched directories",
+			scan: config.Scan{Dirs: []string{"drivers/*"}},
+			want: []string{"drivers/legacy/", "drivers/legacy/old.go", "drivers/s3/", "drivers/s3/s3.go"},
+		},
+		{
+			name: "tests with includeTests",
+			scan: config.Scan{Dirs: []string{"drivers/s3"}, IncludeTests: true},
+			want: []string{"drivers/s3/", "drivers/s3/s3.go", "drivers/s3/s3_test.go"},
+		},
+		{
+			name: "without the excluded directories",
+			scan: config.Scan{Dirs: []string{"drivers/*"}, Exclude: []string{"drivers/legacy"}},
+			want: []string{"drivers/s3/", "drivers/s3/s3.go"},
+		},
+		{
+			name: "testdata named outright",
+			scan: config.Scan{Dirs: []string{"drivers/testdata"}},
+			want: []string{"drivers/testdata/", "drivers/testdata/t.go"},
+		},
+		{
+			name: "a pattern that matches nothing yet",
+			scan: config.Scan{Dirs: []string{"drivers/gcs", "drivers/s3"}},
+			want: []string{"drivers/s3/", "drivers/s3/s3.go"},
+		},
+		{
+			name: "the files a listing names",
+			scan: config.Scan{Dirs: []string{"db/migrations"}, Files: &config.FileMatch{Name: pattern(`\.sql$`)}},
+			want: []string{"db/migrations/", "db/migrations/1_init.sql"},
+		},
+		{
+			name: "every file for a scanner",
+			scan: config.Scan{Dirs: []string{"internal/legacy"}, Scanner: &config.ScannerMatch{Name: "docs"}},
+			want: []string{"internal/legacy/", "internal/legacy/README.md"},
+		},
+		{
+			name: "every file below the root for a scanner without dirs",
+			scan: config.Scan{Scanner: &config.ScannerMatch{Name: "env"}},
+			want: []string{
+				"db/migrations/.keep.sql", "db/migrations/1_init.sql", "db/migrations/notes.txt", "drivers/drivers.go",
+				"drivers/legacy/old.go", "drivers/s3/README.md", "drivers/s3/s3.go", "drivers/s3/s3_test.go", "go.mod",
+				"internal/legacy/README.md", "internal/legacy/x/x.go", "main.go",
+			},
+		},
+		{
+			name: "the Go files below the root for a type-aware scan",
+			scan: config.Scan{Dirs: []string{"drivers/s3"}, TypeCheck: true},
+			want: []string{
+				"drivers/drivers.go", "drivers/legacy/old.go", "drivers/s3/", "drivers/s3/s3.go", "internal/legacy/x/x.go",
+				"main.go",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := []string{}
+			Inputs(fsys, tt.scan, func(name string, file fs.DirEntry) {
+				if file == nil {
+					name += "/"
+				}
+				got = append(got, name)
+			})
+			slices.Sort(got)
+			if got = slices.Compact(got); !slices.Equal(got, tt.want) {
+				t.Errorf("Inputs visited %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

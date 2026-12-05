@@ -3,7 +3,7 @@
 | Command | Description |
 | --- | --- |
 | `adder init` | Write a starter `adder.yaml`, never overwriting one. |
-| `adder derive` | Run every scan and rewrite the derived files that changed. |
+| `adder derive` | Run every scan and rewrite the derived files that changed. `--watch` keeps them current as you edit. See [watching](#watching). |
 | `adder check` | Report derived files that are out of date, writing nothing. Exits 3 when any are. |
 | `adder new <generator> [input=value...]` | Create files with a generator, then update the derived files. Without a generator, lists them. |
 | `adder test [generator...]` | Run generator tests against their golden files. `--update` rewrites them. |
@@ -30,6 +30,7 @@ adder finds `adder.yaml` in the current directory or the nearest parent with one
 | `--diff` | `derive`, `check`, `new` | Also show each change as a unified diff. Writes nothing. |
 | `--out <dir>` | `derive` | Write outputs under another directory instead of the root. |
 | `--stdout <file>` | `derive` | Print the content `derive` would write to one output file, given from the current directory, and write nothing. |
+| `--watch` | `derive` | Derive again whenever a file a run reads changes, until Ctrl-C. See [watching](#watching). |
 | `--from <path>` | `graph` | Show only what a file or directory, given from the current directory, reaches. Repeat it for several. |
 | `--inputs <file>` | `new` | Read inputs from a JSON object, or `-` for standard input. Arguments override it. |
 | `--update` | `test` | Rewrite the golden files with what the generators create now. |
@@ -51,6 +52,26 @@ adder: 1 derived file is out of date; run 'adder derive' to update it
 ```
 
 `./...` runs every `adder.yaml` at or below the current directory, skipping `testdata`, `vendor`, and directories starting with `.` or `_`, and `./services/search` runs one. Paths are shown from the current directory, a problem in one configuration does not stop the others, and the exit status is the most serious. `adder test ./... driver` runs the `driver` tests of every configuration that has the generator. See [`examples/monorepo`](../examples/monorepo).
+
+## Watching
+
+`adder derive --watch` derives, then derives again whenever a file it reads changes, until Ctrl-C, so a derived file follows a template or the code it reads while you edit them:
+
+```console
+$ adder derive --watch
+updated    drivers/drivers.gen.go
+adder: watching for changes; press Ctrl-C to stop
+updated    drivers/drivers.gen.go
+templates/drivers.go.tmpl:4: function "toSnak" not defined [template-syntax]
+updated    drivers/drivers.gen.go
+```
+
+- Each run is a whole `derive`, and prints as `derive` does, so a run that changes nothing prints nothing. A run with a problem prints it and writes nothing, and watching goes on. A warning is printed once.
+- It watches what a run reads: `adder.yaml`, which is loaded again when it changes, the templates and partials, `go.mod`, the directories the scans read, including those a wildcard would add, and the outputs, so an output edited by hand is put back. A scan with `typeCheck` adds the Go files below the root, `go.sum`, and `go.work`, and a scanner's scan without `dirs` adds every file below the root, skipping the directories wildcards skip. A pack's templates are built into adder and are not watched.
+- It compares the size and modification time of each file about four times a second, and runs once a poll finds nothing new, so a `git checkout` or a formatter that saves many files makes one run. What it writes itself does not start another run.
+- With directory patterns, each configuration they match at the start is watched, and a change runs only the configurations that read it. A deleted `adder.yaml` is no longer watched, and a new one needs a restart.
+- Ctrl-C ends it with exit code 0. It exits with code 1 at the start only when there is nothing to watch, such as when no `adder.yaml` is found.
+- `--out` and `--quiet` work as for `derive`, and `--quiet` also leaves out the line saying it is watching. `--watch` cannot be combined with `--dry-run`, `--diff`, `--stdout`, or `--format json`, `github`, or `gitlab`, which exit with code 2. `adder mcp` has no tool for it, since agents run `derive` when they need it.
 
 ## The graph
 

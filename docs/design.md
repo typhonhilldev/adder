@@ -1251,6 +1251,45 @@ Next, write the model in models/users.go.
 | Running generators of another pack or configuration | A pack sees only itself and the repository its uses ([decision 41](#41-generator-packs)), and each configuration stands alone. |
 | Another exit code when a generator rejects a value another passes | Whether the configuration or the typed value is wrong would be a guess; with one code and status, scripts and agents handle every input problem alike. |
 
+### 52. Watching for changes (planned, launch)
+
+`adder derive --watch` derives, then keeps the outputs current: whenever something they depend on changes, it derives again, until Ctrl-C.
+
+```console
+$ adder derive --watch
+updated    drivers/drivers.gen.go
+adder: watching for changes; press Ctrl-C to stop
+updated    drivers/drivers.gen.go
+templates/drivers.go.tmpl:4:12: function "toSnak" not defined [template-syntax]
+updated    drivers/drivers.gen.go
+```
+
+- **Each run is a whole `derive`**, every scan and every output, never a part chosen from the graph ([decision 49](#49-a-dependency-graph)), which is an approximation. The first run prints as `derive` does; later runs print only what they create, update, or remove, or their problems, so a run that changes nothing prints nothing. `--verbose` and `--quiet` apply to each run. A line on standard error says it is watching, unless `--quiet` is given, and nothing clears the screen. A warning, such as a deprecation, is printed the first time a run finds it, not on every run.
+- **Problems do not stop it.** A run with a problem writes nothing, as `derive` does, and the next change runs again, so a template, the code, or `adder.yaml` can be broken mid-edit. When `adder.yaml` changes, it is loaded again, and what is watched follows it.
+- **What it watches** is what a run reads, worked out from the configuration again after every run: `adder.yaml`, each output's template, the files and directories of the partials' patterns, `go.mod`, the directories each scan's `dirs` expand to, including the directories its wildcards would add, and the outputs, so that an output edited by hand is put back. A scan with `typeCheck` adds the Go files below the root that it would load, `go.sum`, and `go.work`, since its packages' imports count; a scanner's scan adds its `dirs`, or every file below the root without them, since a scanner may read any file. Both skip the directories wildcards skip, such as `.git`, and other modules and configurations. A pack's templates are built into adder and do not change while it runs.
+- **Polling.** It compares the size and modification time of every watched file about four times a second, and runs once a poll finds nothing new since the last change, so a save of many files, a `git checkout`, or a formatter makes one run. The interval is not a setting and may change. Files it has just written do not start another run. A change during a run waits for it to finish, then starts the next.
+- **Directory patterns** work as for `derive`: each configuration found at the start is watched for what it reads, and a change runs only the configurations that read it. An `adder.yaml` that changes is loaded again and one that is deleted is no longer watched, which a line on standard error says, while a new one under the patterns needs a restart, since finding it would mean walking the tree on every poll.
+- **Ending.** Ctrl-C ends it with exit code 0 and no message, since it is the way to stop watching; a run in progress is cancelled between files, as `derive` is. It exits with code 1 at the start only when there is nothing to watch: no `adder.yaml` is found, the root cannot be read, or the patterns match no configuration.
+- **For people at a terminal.** `--watch` works with `--out`, and is a usage mistake, with exit code 2, together with `--format json`, `github`, or `gitlab`, whose reports are one object or file per run ([decision 22](#22-json-output)), `--stdout`, `--dry-run`, or `--diff`. It has no short form. Agents run `derive` through `adder mcp` when they need it, so the MCP server has no tool for it, and the root package's Go API is unchanged.
+- Nothing is locked between processes: when another `derive` or `adder mcp --write` writes at the same time, the last write leaves the outputs current, and the other run that sees it finds nothing to change.
+
+**Why:** editing a template or the code a derived file reads meant running `adder derive` after every change to see the result, which is the loop editors and other generators keep running for you.
+
+| Considered | Why not |
+| --- | --- |
+| A command of its own, such as `adder watch` | It is `derive` again and again, and a flag keeps the command list short, as `--stdout` does ([decision 48](#48-printing-one-output)). |
+| Rendering only the outputs a change reaches, from the graph | The graph misses fields reached through `index` and what type checking reads, so a run could leave an output stale that `derive` would update. It can come later as an optimization that writes the same files. |
+| fsnotify, or the operating systems' interfaces through `golang.org/x/sys` | A new dependency ([decision 11](#11-go-versions-and-dependencies)), or three implementations to keep; one watch per directory reaches inotify's limit in large repositories, and changes on network file systems, Docker's bind mounts on macOS, and Windows drives under WSL are missed. Polling works the same everywhere, for a little CPU and a fraction of a second. |
+| Watching the whole repository | Every poll would read directories such as `node_modules` that no scan reads, which is slowest where watching matters most. |
+| Stopping at the first problem | Files are broken most of the time while they are edited. |
+| A stream of JSON objects, one per run | A new format, for agents that run `derive` when they need it. |
+| Cancelling a run when a change arrives | Cancelling is safe only before writing starts, a second way to stop to get right, for runs that are short. It can come later without changing what is written. |
+| A lock between processes | A lock file in the repository, for a race whose worst case is one more run. |
+| Finding new configurations while watching | Every poll would walk the tree. |
+| A short form, `-w` | Short flags are few and permanent, and one can be added later. |
+| Handling SIGTERM as Ctrl-C | It would change how every command ends, which is a decision of its own. |
+| Exit code 1 on Ctrl-C, as other commands are interrupted | Ctrl-C is how watching ends, not a failure. |
+
 ## Compatibility
 
 From v1.0, semantic versioning covers the `adder.yaml` and `pack.yaml` schemas, template data and functions, the generated-code header, commands and flags, diagnostic codes, exit codes, JSON output, and the root package's Go API. It does not cover the wording of messages or gofmt's formatting. [`compatibility.md`](compatibility.md) states each promise, its exceptions, and the deprecation and Go version policies, and tests named `TestFrozen...` pin the lists it freezes.
