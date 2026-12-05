@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. The [roadmap](https://github.com/typhonhilldev/adder/blob/main/ROADMAP.md) lists what is planned, what adder will not do, and the principles every feature follows; checking it first saves a round trip.
+        Thanks for the idea. Searching the existing issues first saves a round trip.
   - type: textarea
     id: problem
     attributes:
@@ -25,10 +25,3 @@ body:
     attributes:
       label: What you do today
       description: How you work around it now, and other approaches you considered.
-  - type: checkboxes
-    id: principles
-    attributes:
-      label: Fit
-      options:
-        - label: I checked the roadmap's principles and non-goals, and this is not one of the non-goals.
-          required: true
