@@ -4,6 +4,8 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-05
+
 ### Added
 
 - A generator can run other generators with `run`, so a component made of several, such as a resource with its handler and model, is one `adder new`, and a repository can build on a pack's generator without copying it. Each runs with the inputs given to it, which are templates of the running generator's data, and everything is planned and written at once. `adder describe` lists the runs, `adder new --format json` names the generator of each file, generator tests compare every file, and `adder graph` shows which generators run which.
@@ -234,7 +236,8 @@ These changes settle names before v1.0 freezes them. Configurations that use an 
 - Diagnostics with stable codes, file positions, and hints; every problem is reported at once.
 - Exit codes: 0 for success, 1 for problems, 2 for usage mistakes, and 3 for stale outputs.
 
-[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/typhonhilldev/adder/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/typhonhilldev/adder/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/typhonhilldev/adder/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/typhonhilldev/adder/compare/v1.2.0...v1.3.0
