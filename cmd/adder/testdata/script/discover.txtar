@@ -139,6 +139,7 @@ Derived outputs are updated in the same run.
       "ifExists": "skip"
     }
   ],
+  "runs": [],
   "message": "Next, implement New in drivers/{{ .Inputs.name }}/{{ .Inputs.name }}.go.\n",
   "derive": true,
   "inputSchema": {

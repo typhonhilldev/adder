@@ -97,6 +97,36 @@ func TestGeneratorTest(t *testing.T) {
 	}
 }
 
+// TestGeneratorTestRuns checks that a test compares the files of the generators a generator runs too. It has a
+// single case, so it is not a table.
+func TestGeneratorTestRuns(t *testing.T) {
+	root, cfg := copyRepo(t)
+	cfg.Generators["bundle"] = config.Generator{
+		Inputs: map[string]config.Input{"name": {Type: config.InputString}},
+		Files:  []config.File{{Template: "templates/new/cache.go.tmpl", Path: "drivers/{{ .Inputs.name }}/doc.go", IfExists: config.IfExistsFail}},
+		Run:    []config.Run{{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}"}}},
+	}
+	const want = "testdata/generators/bundle/plain"
+	writeFile(t, filepath.Join(root, filepath.FromSlash(want), "drivers", "example", "doc.go"), "package example\n\ntype cache struct{ entries map[string][]byte }\n")
+	src, closeSources, err := derive.Open(cfg, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSources()
+
+	res, err := Test(t.Context(), cfg, src, "bundle", config.GeneratorTest{Name: "plain", Inputs: map[string]any{"name": "example"}, Want: want})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range res.Changes {
+		got = append(got, c.Status.String()+" "+c.Path)
+	}
+	if wantChanges := []string{"created " + want + "/drivers/README.md", "created " + want + "/drivers/example/example.go"}; !slices.Equal(got, wantChanges) {
+		t.Errorf("changes = %q, want %q", got, wantChanges)
+	}
+}
+
 func TestGoldenFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a", "b.go"), "b")

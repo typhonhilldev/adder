@@ -293,6 +293,9 @@ func Parse(file string, data []byte, packs Packs) (*Config, error) {
 	problems := diag.From(cfg.validate(pos))
 	problems = append(problems, cfg.loadPacks(packs, pos)...)
 	problems = append(problems, cfg.checkScanners(packs)...)
+	if len(problems) == 0 {
+		problems = cfg.validateRuns(pos) // runs may name a use's generators, so they wait for the packs
+	}
 	if err := problems.Err(); err != nil {
 		return nil, err
 	}

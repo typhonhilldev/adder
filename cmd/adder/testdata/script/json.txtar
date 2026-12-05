@@ -94,11 +94,13 @@ stdout '"code": "file-exists"'
   "changes": [
     {
       "path": "drivers/blob/blob.go",
-      "status": "created"
+      "status": "created",
+      "generator": "driver"
     },
     {
       "path": "drivers/README.md",
-      "status": "created"
+      "status": "created",
+      "generator": "driver"
     },
     {
       "path": "drivers/drivers.gen.go",

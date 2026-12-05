@@ -16,6 +16,8 @@ type Generator struct {
 	Description string           `yaml:"description"`
 	Inputs      map[string]Input `yaml:"inputs"`
 	Files       []File           `yaml:"files"`
+	// Run lists the generators the generator runs, in order, after its own files.
+	Run []Run `yaml:"run"`
 	// Message is a template printed after the files are created, such as the next steps to take.
 	Message string `yaml:"message"`
 	// Derive recomputes the derived outputs with the new files in place. It defaults to true.
@@ -116,6 +118,21 @@ type File struct {
 	Pos diag.Pos `yaml:"-"`
 }
 
+// Run is a generator that another runs, with the inputs it gives it.
+type Run struct {
+	// Generator is a command name, or in pack.yaml, the name of a generator of the same pack.
+	Generator string `yaml:"generator"`
+	// Inputs are by input name: templates rendered with the running generator's data and read as name=value
+	// arguments are, or true or false.
+	Inputs map[string]any `yaml:"inputs"`
+	// When and Unless name a bool input of the running generator that includes or excludes the run.
+	When   string `yaml:"when"`
+	Unless string `yaml:"unless"`
+
+	// Pos is where the run is declared, for reporting problems found while generating it.
+	Pos diag.Pos `yaml:"-"`
+}
+
 var (
 	kebabName = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 	inputName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
@@ -162,6 +179,9 @@ func (c *Config) recordGeneratorPositions(pos positions) {
 		for i := range gen.Files {
 			gen.Files[i].Pos = pos.at(at + ".files." + strconv.Itoa(i))
 		}
+		for i := range gen.Run {
+			gen.Run[i].Pos = pos.at(at + ".run." + strconv.Itoa(i))
+		}
 		for i := range gen.Tests {
 			gen.Tests[i].Pos = pos.at(at + ".tests." + strconv.Itoa(i))
 		}
@@ -182,8 +202,8 @@ func (c *Config) validateGenerators(pos positions) diag.List {
 				Hint:    "generator names are commands, such as adder new http-handler",
 			})
 		}
-		if len(gen.Files) == 0 {
-			errs = append(errs, diag.Errorf(diag.MissingField, pos.at(at), "generator %q: files is required", name))
+		if len(gen.Files) == 0 && len(gen.Run) == 0 {
+			errs = append(errs, diag.Errorf(diag.MissingField, pos.at(at), "generator %q: files or run is required", name))
 		}
 
 		for _, key := range slices.Sorted(maps.Keys(gen.Inputs)) {
@@ -192,6 +212,13 @@ func (c *Config) validateGenerators(pos positions) diag.List {
 
 		for i, f := range gen.Files {
 			errs = append(errs, validateFile(name, i, f, gen.Inputs, at+".files."+strconv.Itoa(i), pos)...)
+		}
+		for i, r := range gen.Run {
+			field, runAt := fmt.Sprintf("generator %q: run %d", name, i), at+".run."+strconv.Itoa(i)
+			if r.Generator == "" {
+				errs = append(errs, diag.Errorf(diag.MissingField, pos.at(runAt), "%s: generator is required", field))
+			}
+			errs = append(errs, validateConditions(field, r.When, r.Unless, gen.Inputs, runAt, pos)...)
 		}
 		names := make(map[string]bool, len(gen.Tests))
 		for i, test := range gen.Tests {
@@ -297,10 +324,28 @@ func validateFile(gen string, i int, f File, inputs map[string]Input, at string,
 		errs = append(errs, diag.Errorf(diag.MissingField, pos.at(at), "%s: path is required", field))
 	}
 
-	if f.When != "" && f.Unless != "" {
+	errs = append(errs, validateConditions(field, f.When, f.Unless, inputs, at, pos)...)
+
+	switch f.IfExists {
+	case IfExistsFail, IfExistsSkip:
+	default:
+		errs = append(errs, &diag.Diagnostic{
+			Code:    diag.InvalidValue,
+			Pos:     pos.at(at + ".ifExists"),
+			Message: fmt.Sprintf("%s: unknown ifExists %q", field, f.IfExists),
+			Hint:    "ifExists is fail or skip; adder never overwrites a file people own",
+		})
+	}
+	return errs
+}
+
+// validateConditions checks the when and unless of a file or run, which must name a bool input of the generator.
+func validateConditions(field, when, unless string, inputs map[string]Input, at string, pos positions) diag.List {
+	var errs diag.List
+	if when != "" && unless != "" {
 		errs = append(errs, diag.Errorf(diag.InvalidValue, pos.at(at+".unless"), "%s: use when or unless, not both", field))
 	}
-	for _, cond := range []struct{ key, input string }{{"when", f.When}, {"unless", f.Unless}} {
+	for _, cond := range []struct{ key, input string }{{"when", when}, {"unless", unless}} {
 		if cond.input == "" {
 			continue
 		}
@@ -313,16 +358,136 @@ func validateFile(gen string, i int, f File, inputs map[string]Input, at string,
 			})
 		}
 	}
+	return errs
+}
 
-	switch f.IfExists {
-	case IfExistsFail, IfExistsSkip:
-	default:
-		errs = append(errs, &diag.Diagnostic{
-			Code:    diag.InvalidValue,
-			Pos:     pos.at(at + ".ifExists"),
-			Message: fmt.Sprintf("%s: unknown ifExists %q", field, f.IfExists),
-			Hint:    "ifExists is fail or skip; adder never overwrites a file people own",
-		})
+// validateRuns checks what the runs of the configuration's own generators give the generators they name, which
+// may come from a pack, and that no generator runs itself. Runs of a use's generators were checked in their
+// pack. Running something deprecated adds a warning.
+func (c *Config) validateRuns(pos positions) diag.List {
+	var errs diag.List
+	for _, name := range slices.Sorted(maps.Keys(c.Generators)) {
+		gen := c.Generators[name]
+		if gen.Use != "" {
+			continue
+		}
+		for i, r := range gen.Run {
+			at := "generators." + name + ".run." + strconv.Itoa(i)
+			field := fmt.Sprintf("generator %q: run %d", name, i)
+			target, ok := c.Generators[r.Generator]
+			if !ok {
+				errs = append(errs, &diag.Diagnostic{
+					Code:    diag.InvalidValue,
+					Pos:     pos.at(at + ".generator"),
+					Message: fmt.Sprintf("%s: no generator is called %q", field, r.Generator),
+					Hint:    "generators: " + strings.Join(slices.Sorted(maps.Keys(c.Generators)), ", "),
+				})
+				continue
+			}
+			if target.Deprecated != "" {
+				c.Warnings = append(c.Warnings, Deprecation(pos.at(at+".generator"), fmt.Sprintf("%s: generator %q is deprecated", field, r.Generator), target.Deprecated))
+			}
+			errs = append(errs, c.validateRunInputs(field, r, target, at, pos)...)
+		}
+	}
+	return append(errs, c.cycles(pos)...)
+}
+
+// validateRunInputs checks the inputs a run gives target: each must be declared, a value without {{ must be one
+// the input accepts, and every required input must be given.
+func (c *Config) validateRunInputs(field string, r Run, target Generator, at string, pos positions) diag.List {
+	var errs diag.List
+	for _, key := range slices.Sorted(maps.Keys(r.Inputs)) {
+		keyAt := at + ".inputs." + key
+		in, ok := target.Inputs[key]
+		if !ok {
+			errs = append(errs, &diag.Diagnostic{
+				Code:    diag.InvalidValue,
+				Pos:     pos.at(keyAt),
+				Message: fmt.Sprintf("%s: generator %q has no input %q", field, r.Generator, key),
+				Hint:    inputNames(target),
+			})
+			continue
+		}
+		if in.Deprecated != "" {
+			c.Warnings = append(c.Warnings, Deprecation(pos.at(keyAt), fmt.Sprintf("%s: input %q of generator %q is deprecated", field, key, r.Generator), in.Deprecated))
+		}
+		invalid := func(format string, args ...any) {
+			errs = append(errs, &diag.Diagnostic{Code: diag.InvalidValue, Pos: pos.at(keyAt), Message: fmt.Sprintf("%s: input %q ", field, key) + fmt.Sprintf(format, args...), Hint: in.Help})
+		}
+		switch v := r.Inputs[key].(type) {
+		case bool:
+			if in.Type != InputBool {
+				invalid("is a string; quote the value")
+			}
+		case string:
+			switch {
+			case strings.Contains(v, "{{"):
+			case in.Type == InputBool:
+				if _, err := strconv.ParseBool(v); err != nil {
+					invalid("must be true or false, not %q", v)
+				}
+			case !in.MatchesPattern(v):
+				invalid("%q does not match %s", v, in.Pattern)
+			case in.Values != nil && !slices.Contains(in.Values, v):
+				invalid("%q is not one of: %s", v, strings.Join(in.Values, ", "))
+			}
+		default:
+			invalid("must be a string, or true or false")
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(target.Inputs)) {
+		if _, given := r.Inputs[key]; !given && target.Inputs[key].Required() {
+			errs = append(errs, &diag.Diagnostic{
+				Code:    diag.MissingField,
+				Pos:     pos.at(at),
+				Message: fmt.Sprintf("%s: generator %q needs input %q", field, r.Generator, key),
+				Hint:    target.Inputs[key].Help,
+			})
+		}
+	}
+	return errs
+}
+
+// inputNames lists a generator's inputs, for a hint.
+func inputNames(gen Generator) string {
+	if len(gen.Inputs) == 0 {
+		return "the generator takes no inputs"
+	}
+	return "inputs: " + strings.Join(slices.Sorted(maps.Keys(gen.Inputs)), ", ")
+}
+
+// cycles reports each run of the configuration's own generators that closes a cycle, naming the generators in it.
+func (c *Config) cycles(pos positions) diag.List {
+	var errs diag.List
+	done := make(map[string]bool)
+	var chain []string
+	var visit func(name string)
+	visit = func(name string) {
+		chain = append(chain, name)
+		for i, r := range c.Generators[name].Run {
+			switch {
+			case slices.Contains(chain, r.Generator):
+				loop := append(slices.Clone(chain[slices.Index(chain, r.Generator):]), r.Generator)
+				errs = append(errs, &diag.Diagnostic{
+					Code:    diag.InvalidValue,
+					Pos:     pos.at("generators." + name + ".run." + strconv.Itoa(i) + ".generator"),
+					Message: fmt.Sprintf("generator %q: run %d: generator %q runs itself: %s", name, i, r.Generator, strings.Join(loop, " → ")),
+					Hint:    "a generator cannot run itself, directly or through the generators it runs",
+				})
+			case !done[r.Generator]:
+				if _, ok := c.Generators[r.Generator]; ok {
+					visit(r.Generator)
+				}
+			}
+		}
+		chain = chain[:len(chain)-1]
+		done[name] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Generators)) {
+		if !done[name] && c.Generators[name].Use == "" {
+			visit(name)
+		}
 	}
 	return errs
 }

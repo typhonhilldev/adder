@@ -310,6 +310,23 @@ func TestGraphGenerators(t *testing.T) {
 			want:  []string{"generator:driver", "scan:Notes *", "scan:Notes -> generator:driver"},
 		},
 		{
+			name: "from a template of a generator that others run",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["bundle"] = config.Generator{Run: []config.Run{{Generator: "driver", When: "cache"}}}
+				cfg.Generators["outer"] = config.Generator{Run: []config.Run{{Generator: "bundle"}}}
+			},
+			start: &Start{Templates: []string{"templates/new/cache.go.tmpl"}},
+			want: []string{
+				"generator:bundle",
+				"generator:driver",
+				"generator:outer",
+				"template:templates/new/cache.go.tmpl *",
+				"generator:bundle -> generator:outer",
+				"generator:driver -> generator:bundle",
+				"template:templates/new/cache.go.tmpl -> generator:driver",
+			},
+		},
+		{
 			name: "a generator's template that does not parse",
 			setup: func(cfg *config.Config) {
 				cfg.Generators["broken"] = config.Generator{Files: []config.File{{Template: "templates/new/broken.tmpl", Path: "x.go", Pos: at}}}

@@ -139,6 +139,7 @@ Input names are lowerCamelCase. Each is given as an argument with the same name,
 | Generator | Description |
 | --- | --- |
 | `description` | Shown in `adder new`. |
+| `run` | Generators to run after creating the generator's own files. See [below](#running-other-generators). |
 | `message` | A template printed after the files are created, such as next steps. |
 | `derive` | `false` skips updating derived outputs. |
 | `deprecated` | Marks the generator as on its way out, saying what to use instead, such as `use adder new service`. |
@@ -150,7 +151,42 @@ A deprecated generator or input keeps working. `adder new` warns when it runs on
 adder.yaml:3:3: warning: generator "driver" is deprecated: use adder new store [deprecated]
 ```
 
-Generator templates see `.Inputs`, `.Vars`, `.Module`, and every scan. Scans see the new files before they are written, so derived outputs include them in the same run. Go files are formatted but get no header, since people own them. See [`examples/scaffold-with-generator`](../examples/scaffold-with-generator).
+Generator templates see `.Inputs`, `.Vars`, `.Module`, and every scan. Scans see the new files before they are written, so derived outputs include them in the same run. Go files are formatted but get no header, since people own them. A generator needs `files`, `run`, or both. See [`examples/scaffold-with-generator`](../examples/scaffold-with-generator).
+
+### Running other generators
+
+`run` lists generators that a generator runs after creating its own files, in order, so a component made of several is one `adder new`:
+
+```yaml
+generators:
+  resource:
+    description: Add a REST resource
+    inputs:
+      name: {pattern: "[a-z][a-z0-9]*", unique: Handlers.Package}
+      cache: {type: bool}
+    files:
+      - template: templates/new/model.go.tmpl
+        path: models/{{ .Inputs.name }}.go
+    run:
+      - generator: handler
+        inputs: {name: "{{ .Inputs.name }}", method: GET}
+      - generator: cache-driver
+        inputs: {name: "{{ .Inputs.name }}"}
+        when: cache
+    message: Next, write the model in models/{{ .Inputs.name }}.go.
+```
+
+| Run | Description |
+| --- | --- |
+| `generator` | The generator to run, by its command name, such as a pack use's generator as `rename` names it. In `pack.yaml`, a generator of the same pack, by its name there. |
+| `inputs` | The inputs to give it. Each value is a template rendered with the running generator's data, read as a `name=value` argument is, so a bool input takes `true` or `false`, or a YAML `true` or `false`. |
+| `when`, `unless` | A bool input of the running generator that includes or excludes the run. |
+
+- Each generator runs as it would on its own, with its inputs and their checks, its files, and the generators it runs in turn. Its other inputs keep their defaults: nothing passes on by name. A generator can be run twice, with other inputs, by listing it twice.
+- `adder.yaml` is checked when it loads: the generator must exist, its required inputs must be given, values without `{{` must be ones the inputs accept, and no generator may run itself, directly or through others.
+- Everything goes into one plan, and nothing is written unless all of it succeeds. Every generator checks its inputs and files against the repository as it is, not with the files the others create, and two files at one path are a `duplicate-path` problem. Derived outputs are updated once, as the `derive` of the generator run from the command line says.
+- Only the message of the generator run from the command line is printed, and only its inputs are asked for. A value that a generator it runs rejects exits with status 2, naming the generators that led to it, such as `resource → handler: input name "Users" does not match [a-z]+`.
+- `adder describe` lists the runs, a generator's tests compare the files of the generators it runs too, and [`adder graph`](commands.md#the-graph) connects each generator to those that run it.
 
 ### Testing generators
 

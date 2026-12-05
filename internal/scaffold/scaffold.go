@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"typhonhill.dev/adder/internal/config"
@@ -48,65 +49,159 @@ func Plan(ctx context.Context, cfg *config.Config, src derive.Sources, name stri
 	return res, nil
 }
 
-// planFiles plans the files the generator called name creates, without the derived outputs, and returns the
-// content of the new ones by path.
+// planFiles plans the files the generator called name creates, with those of the generators it runs, without the
+// derived outputs, and returns the content of the new ones by path.
 func planFiles(ctx context.Context, cfg *config.Config, src derive.Sources, name string, inputs map[string]any) (*Result, map[string][]byte, error) {
-	gen, ok := cfg.Generators[name]
-	if !ok {
+	if _, ok := cfg.Generators[name]; !ok {
 		return nil, nil, unknownGenerator(cfg, name)
 	}
-	set, data, err := derive.Prepare(ctx, cfg, src, gen.Use)
+	g := &generation{ctx: ctx, cfg: cfg, src: src, plan: &plan.Plan{}, created: make(map[string][]byte), owners: make(map[string]owner), units: make(map[string]unitData)}
+	msg, err := g.run(name, inputs, nil, diag.Pos{})
 	if err != nil {
 		return nil, nil, err
 	}
-	values, err := resolve(gen, inputs, data)
-	if err != nil {
-		return nil, nil, err
-	}
-	data = maps.Clone(data)
-	data["Inputs"] = values
-
-	p := &plan.Plan{}
-	created := make(map[string][]byte)
-	seen := make(map[string]bool)
-	var problems diag.List
-	for i, f := range gen.Files {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		if !included(f, values) {
-			continue
-		}
-		change, err := newFile(ctx, cfg, src, gen, set, data, i, f, seen)
-		if err != nil {
-			problems = append(problems, diag.From(err)...)
-			continue
-		}
-		seen[change.Path] = true
-		p.Changes = append(p.Changes, change)
-		if change.Status == plan.Created {
-			created[change.Path] = change.New
-		}
-	}
-
-	res := &Result{Plan: p}
-	if gen.Message != "" {
-		diag.Warn(ctx, diag.Locate(set.TextDeprecations(gen.Message, src.Packs.DeprecatedFuncs()), "", gen.Pos)...)
-		msg, err := set.Text(gen.Message, data)
-		if err != nil {
-			problems = append(problems, diag.Prefix(err, gen.Pos, "message: ")...)
-		}
-		res.Message = msg
-	}
-	if err := problems.Err(); err != nil {
-		return nil, nil, err
-	}
-	return res, created, nil
+	return &Result{Plan: g.plan, Message: msg}, g.created, nil
 }
 
-// newFile renders the file f of a generator, reporting the deprecated functions and fields in its template and
-// path through ctx. Seen holds the paths of the files planned so far.
-func newFile(ctx context.Context, cfg *config.Config, src derive.Sources, gen config.Generator, set *render.Set, data map[string]any, i int, f config.File, seen map[string]bool) (plan.Change, error) {
+// generation is one run of adder new: the plan of every generator it runs.
+type generation struct {
+	ctx     context.Context
+	cfg     *config.Config
+	src     derive.Sources
+	plan    *plan.Plan
+	created map[string][]byte // the content of the new files, by path
+	owners  map[string]owner  // the run of a generator each planned file belongs to, by path
+	units   map[string]unitData
+	runs    int // the runs of generators so far
+}
+
+// owner is the run of a generator a file belongs to: a generator run twice has two.
+type owner struct {
+	generator string
+	run       int
+}
+
+// unitData is the templates and data of a pack use, or of the configuration itself, prepared once per run.
+type unitData struct {
+	set  *render.Set
+	data map[string]any
+}
+
+// run plans the files of the generator called name, then those of the generators it runs. Chain holds the
+// generators running it, outermost first, and decl is the run declaring it, where problems without a position
+// are reported. Only the outermost generator's message is rendered.
+func (g *generation) run(name string, inputs map[string]any, chain []string, decl diag.Pos) (string, error) {
+	gen := g.cfg.Generators[name]
+	u, ok := g.units[gen.Use]
+	if !ok {
+		set, data, err := derive.Prepare(g.ctx, g.cfg, g.src, gen.Use)
+		if err != nil {
+			return "", err
+		}
+		u = unitData{set, data}
+		g.units[gen.Use] = u
+	}
+	self := owner{name, g.runs}
+	g.runs++
+	chain = append(slices.Clip(chain), name)
+	inChain := func(err error) diag.List {
+		if len(chain) == 1 {
+			return diag.From(err)
+		}
+		return diag.Prefix(err, decl, strings.Join(chain, " → ")+": ")
+	}
+	values, err := resolve(gen, inputs, u.data)
+	if err != nil {
+		return "", inChain(err).Err()
+	}
+	data := maps.Clone(u.data)
+	data["Inputs"] = values
+
+	var own, others diag.List // problems of this generator, and of those it runs, already named
+	for i, f := range gen.Files {
+		if err := g.ctx.Err(); err != nil {
+			return "", err
+		}
+		if !included(f.When, f.Unless, values) {
+			continue
+		}
+		change, err := newFile(g.ctx, g.cfg, g.src, gen, u.set, data, i, f, self, g.owners)
+		if err != nil {
+			own = append(own, diag.From(err)...)
+			continue
+		}
+		change.Generator = name
+		g.owners[change.Path] = self
+		g.plan.Changes = append(g.plan.Changes, change)
+		if change.Status == plan.Created {
+			g.created[change.Path] = change.New
+		}
+	}
+	for _, r := range gen.Run {
+		if !included(r.When, r.Unless, values) {
+			continue
+		}
+		target := g.cfg.Generators[r.Generator]
+		given, err := runInputs(g.ctx, u.set, data, r, target, g.src)
+		if err == nil {
+			_, err = g.run(r.Generator, given, chain, r.Pos)
+			if g.ctx.Err() != nil {
+				return "", g.ctx.Err()
+			}
+		} else {
+			err = diag.Prefix(err, r.Pos, strings.Join(append(slices.Clip(chain), r.Generator), " → ")+": ").Err()
+		}
+		others = append(others, diag.From(err)...)
+	}
+
+	var msg string
+	if gen.Message != "" && len(chain) == 1 {
+		diag.Warn(g.ctx, diag.Locate(u.set.TextDeprecations(gen.Message, g.src.Packs.DeprecatedFuncs()), "", gen.Pos)...)
+		msg, err = u.set.Text(gen.Message, data)
+		if err != nil {
+			own = append(own, diag.Prefix(err, gen.Pos, "message: ")...)
+		}
+	}
+	if err := own.Err(); err != nil {
+		own = inChain(err)
+	}
+	return msg, append(own, others...).Err()
+}
+
+// runInputs renders the inputs a run gives target with the running generator's data, reading each as a
+// name=value argument is read.
+func runInputs(ctx context.Context, set *render.Set, data map[string]any, r config.Run, target config.Generator, src derive.Sources) (map[string]any, error) {
+	given := make(map[string]any, len(r.Inputs))
+	var problems diag.List
+	for _, key := range slices.Sorted(maps.Keys(r.Inputs)) {
+		text, ok := r.Inputs[key].(string)
+		if !ok {
+			given[key] = r.Inputs[key] // a bool, as the configuration was checked
+			continue
+		}
+		diag.Warn(ctx, diag.Locate(set.TextDeprecations(text, src.Packs.DeprecatedFuncs()), "", r.Pos)...)
+		value, err := set.Text(text, data)
+		if err != nil {
+			problems = append(problems, diag.Prefix(err, r.Pos, fmt.Sprintf("input %s: ", key))...)
+			continue
+		}
+		if target.Inputs[key].Type != config.InputBool {
+			given[key] = value
+			continue
+		}
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			problems = append(problems, diag.Errorf(diag.InvalidInput, diag.Pos{}, "input %s %q must be true or false", key, value))
+			continue
+		}
+		given[key] = b
+	}
+	return given, problems.Err()
+}
+
+// newFile renders the file f of the generator gen, in the run self, reporting the deprecated functions and fields
+// in its template and path through ctx. Owners holds the run each file planned so far belongs to, by path.
+func newFile(ctx context.Context, cfg *config.Config, src derive.Sources, gen config.Generator, set *render.Set, data map[string]any, i int, f config.File, self owner, owners map[string]owner) (plan.Change, error) {
 	field := fmt.Sprintf("file %d: path %q", i, f.Path)
 	rendered, err := set.Text(f.Path, data)
 	if err != nil {
@@ -119,8 +214,10 @@ func newFile(ctx context.Context, cfg *config.Config, src derive.Sources, gen co
 	switch {
 	case d != nil:
 		return plan.Change{}, d
-	case seen[target]:
+	case owners[target] == self:
 		return plan.Change{}, diag.Errorf(diag.DuplicatePath, f.Pos, "%s is also created by another file of the generator", field)
+	case owners[target] != owner{}:
+		return plan.Change{}, diag.Errorf(diag.DuplicatePath, f.Pos, "%s is also created by generator %q", field, owners[target].generator)
 	case slices.ContainsFunc(cfg.Outputs(), func(out config.Output) bool { return out.Path == target }):
 		return plan.Change{}, diag.Errorf(diag.DuplicatePath, f.Pos, "%s is a derived output", field)
 	}
@@ -166,13 +263,13 @@ func newFile(ctx context.Context, cfg *config.Config, src derive.Sources, gen co
 	return plan.Change{Path: target, Status: plan.Created, New: content}, nil
 }
 
-// included reports whether a file's when or unless condition holds.
-func included(f config.File, values map[string]any) bool {
+// included reports whether the when or unless condition of a file or run holds.
+func included(when, unless string, values map[string]any) bool {
 	switch {
-	case f.When != "":
-		return values[f.When] == true
-	case f.Unless != "":
-		return values[f.Unless] != true
+	case when != "":
+		return values[when] == true
+	case unless != "":
+		return values[unless] != true
 	}
 	return true
 }

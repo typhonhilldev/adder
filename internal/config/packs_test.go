@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"io/fs"
 	"maps"
 	"slices"
@@ -397,6 +398,82 @@ func TestPackGenerators(t *testing.T) {
 			}
 			if !slices.Equal(tests, tt.wantTests) {
 				t.Errorf("tests = %q, want %q", tests, tt.wantTests)
+			}
+		})
+	}
+}
+
+func TestPackRuns(t *testing.T) {
+	const pack = `version: 1
+options: {dir: {}}
+generators:
+  driver:
+    inputs: {name: {pattern: "[a-z]+"}}
+    files: [{template: driver.go.tmpl, path: "{{ .Options.dir }}/{{ .Inputs.name }}.go"}]
+  bundle:
+    inputs: {name: {}}
+    run: [{generator: driver, inputs: {name: "{{ .Inputs.name }}"}}]
+`
+	const renamed = "version: 1\npacks:\n  a: {pack: store, with: {dir: a}, rename: {driver: a-driver}}\n"
+	tests := []struct {
+		name     string
+		config   string
+		pack     string
+		want     map[string]string // generator: the generator its first run names
+		wantErrs []string
+	}{
+		{
+			name:   "a pack's runs name its generators as the use renames them",
+			config: renamed,
+			want:   map[string]string{"bundle": "a-driver"},
+		},
+		{
+			name:   "the configuration running a use's generator by its command name",
+			config: renamed + "generators:\n  own: {run: [{generator: a-driver, inputs: {name: x}}]}\n",
+			want:   map[string]string{"bundle": "a-driver", "own": "a-driver"},
+		},
+		{
+			name:     "the configuration running a renamed generator by its name in the pack",
+			config:   renamed + "generators:\n  own: {run: [{generator: driver, inputs: {name: x}}]}\n",
+			wantErrs: []string{"adder.yaml:5:16 invalid-value"},
+		},
+		{
+			name:     "a pack running a generator it does not have",
+			config:   renamed,
+			pack:     strings.Replace(pack, "generator: driver", "generator: nope", 1),
+			wantErrs: []string{"pack store: pack.yaml:9:12 invalid-value"},
+		},
+		{
+			name:     "a pack giving a value its generator rejects",
+			config:   renamed,
+			pack:     strings.Replace(pack, `"{{ .Inputs.name }}"`, "X", 1),
+			wantErrs: []string{"pack store: pack.yaml:9:40 invalid-value"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Parse("adder.yaml", []byte(tt.config), fakePacks{packs: map[string]string{"store": cmp.Or(tt.pack, pack)}})
+			var errs []string
+			for _, d := range diag.From(err) {
+				errs = append(errs, d.Pos.String()+" "+string(d.Code))
+			}
+			if !slices.Equal(errs, tt.wantErrs) {
+				t.Fatalf("problems = %q, want %q\n%v", errs, tt.wantErrs, err)
+			}
+			if err != nil {
+				return
+			}
+			got := make(map[string]string)
+			for name, gen := range cfg.Generators {
+				if len(gen.Run) > 0 {
+					got[name] = gen.Run[0].Generator
+				}
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("runs = %v, want %v", got, tt.want)
+			}
+			if r := cfg.Packs["a"].Config.Generators["bundle"].Run[0]; r.Generator != "driver" {
+				t.Errorf("the pack's own run names %q, want driver", r.Generator)
 			}
 		})
 	}

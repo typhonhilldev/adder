@@ -74,6 +74,14 @@ func TestWarnings(t *testing.T) {
 			want:   []string{`adder.yaml:4:19: scan "A": scanner "env" is deprecated: use dotenv`},
 		},
 		{
+			name:   "running a deprecated generator, and giving a deprecated input",
+			config: "version: 1\ngenerators:\n  old:\n    deprecated: use new\n    inputs: {n: {default: x, deprecated: use m}, m: {default: y}}\n    files: [{template: t, path: p}]\n  g:\n    run: [{generator: old, inputs: {n: a, m: b}}]\n",
+			want: []string{
+				`adder.yaml:8:12: generator "g": run 0: generator "old" is deprecated: use new`,
+				`adder.yaml:8:37: generator "g": run 0: input "n" of generator "old" is deprecated: use m`,
+			},
+		},
+		{
 			name:    "a deprecated input needs a default",
 			config:  "version: 1\ngenerators:\n  g:\n    files: [{template: t, path: p}]\n    inputs:\n      old: {deprecated: use new}\n      flag: {type: bool, deprecated: use another}\n",
 			wantErr: []string{"adder.yaml:6:13 missing-field"},
