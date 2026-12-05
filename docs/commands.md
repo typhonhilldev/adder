@@ -144,12 +144,12 @@ $ adder new command name=report withTest --dry-run --format json
 | `new` | `generator`, `dryRun`, `changes`, `message`, `problems` |
 | `init` | `changes`, `problems` |
 | `list` | `generators`, each with `name`, `description`, `pos`, and when they apply `pack`, `use`, and `deprecated`; `outputs`; `problems` |
-| `describe` | `name`, `description`, `inputs`, `files`, `message`, `derive`, `deprecated` when it applies, `inputSchema`, `problems` |
+| `describe` | `name`, `description`, `inputs`, `files`, `runs`, each with `generator`, `inputs` as written, and `when` or `unless` when it applies, `message`, `derive`, `deprecated` when it applies, `inputSchema`, `problems` |
 | `explain` | `path`, `generated`, `source`, `output`, `scans`, `status`, `problems` |
 | `graph` | `nodes`, each with `id`, `kind` (`scan`, `template`, `partial`, `output`, or `generator`), and when they apply `name`, `scanKind`, `dirs`, `path`, `pack`, `use`, and `matched`; `edges`, each with `from`, `to`, and `each` when it applies; `problems` |
 | `test` | `tests`, each with `generator`, `name`, `passed`, and `changes`, then `problems` |
 
-- `changes` lists every file in the plan, with its `path` and a `status`: `unchanged`, `created`, `updated`, `skipped`, or `removed`. With `--diff`, a change that writes or removes a file has a `diff`.
+- `changes` lists every file in the plan, with its `path` and a `status`: `unchanged`, `created`, `updated`, `skipped`, or `removed`. For `new`, a file a generator creates or skips has `generator`, which names the generator it belongs to, one the generator run from the command line [runs](configuration.md#running-other-generators) included. With `--diff`, a change that writes or removes a file has a `diff`.
 - `warnings` is always present, and empty when there are none. Warnings have the same fields as problems, and report something that did not stop the command, such as the use of something [deprecated](compatibility.md#deprecation), with the code `deprecated`.
 - `problems` is always present, and empty on success. Each has a `code` and a `message`, and when known, a `pos` with `file`, `line`, and `column`, and `pack` for a file in a pack, and a `hint`.
 - Every object ends with `warnings` and `problems`, after the fields in the table.

@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -351,7 +352,7 @@ func TestParseErrors(t *testing.T) {
 		{name: "when and unless", input: "version: 1\nderive: {scans: {S: {dirs: [a]}}}\ngenerators:\n  g:\n    inputs: {a: {type: bool}}\n    files: [{template: t, path: p, when: a, unless: a}]", want: []want{{diag.InvalidValue, 6, 45}}},
 		{name: "when names a string input", input: "version: 1\nderive: {scans: {S: {dirs: [a]}}}\ngenerators:\n  g:\n    inputs: {a: {}}\n    files: [{template: t, path: p, when: a}]", want: []want{{diag.InvalidValue, 6, 36}}},
 		{name: "unknown ifExists", input: "version: 1\nderive: {scans: {S: {dirs: [a]}}}\ngenerators:\n  g:\n    files: [{template: t, path: p, ifExists: overwrite}]", want: []want{{diag.InvalidValue, 5, 36}}},
-		{name: "unknown generator field", input: "version: 1\ngenerators:\n  g: {fils: []}", want: []want{{diag.UnknownField, 3, 0}}, wantHint: "known fields: description, inputs, files, message, derive, tests, deprecated"},
+		{name: "unknown generator field", input: "version: 1\ngenerators:\n  g: {fils: []}", want: []want{{diag.UnknownField, 3, 0}}, wantHint: "known fields: description, inputs, files, run, message, derive, tests, deprecated"},
 		{name: "scan without dirs", input: "version: 1\nderive:\n  scans:\n    A: {}", want: []want{{diag.MissingField, 4, 5}}},
 		{name: "dirs escape root", input: "version: 1\nderive:\n  scans:\n    A: {dirs: [../a]}", want: []want{{diag.UnsafePath, 4, 16}}},
 		{
@@ -421,6 +422,57 @@ func TestParseErrors(t *testing.T) {
 			}
 			if tt.wantHint != "" && list[0].Hint != tt.wantHint {
 				t.Errorf("Hint = %q, want %q", list[0].Hint, tt.wantHint)
+			}
+		})
+	}
+}
+
+func TestParseRuns(t *testing.T) {
+	const handler = `version: 1
+generators:
+  handler:
+    inputs:
+      name: {pattern: "[a-z]+"}
+      method: {values: [GET, POST], default: GET}
+      auth: {type: bool}
+    files: [{template: t, path: p}]
+  g:
+    inputs: {c: {type: bool}, n: {}}
+    run:
+`
+	tests := []struct {
+		name string
+		run  string // the runs of g, then any other generators
+		want []string
+	}{
+		{name: "literal values", run: "      - {generator: handler, inputs: {name: x, method: POST, auth: true}}\n      - {generator: handler, inputs: {name: y, auth: \"false\"}}\n"},
+		{name: "templates, checked when they render", run: "      - {generator: handler, inputs: {name: \"{{ .Inputs.n }}\", method: \"{{ .Inputs.n }}\", auth: \"{{ .Inputs.c }}\"}, when: c}\n"},
+		{name: "a generator that does not exist", run: "      - {generator: handlr, inputs: {name: x}}\n", want: []string{"12:10 invalid-value"}},
+		{name: "an input the generator does not declare", run: "      - {generator: handler, inputs: {name: x, nam: y}}\n", want: []string{"12:48 invalid-value"}},
+		{name: "a value the pattern rejects", run: "      - {generator: handler, inputs: {name: X}}\n", want: []string{"12:39 invalid-value"}},
+		{name: "a value not among the values", run: "      - {generator: handler, inputs: {name: x, method: PUT}}\n", want: []string{"12:48 invalid-value"}},
+		{name: "a bool input given a word", run: "      - {generator: handler, inputs: {name: x, auth: maybe}}\n", want: []string{"12:48 invalid-value"}},
+		{name: "a string input given a bool", run: "      - {generator: handler, inputs: {name: true}}\n", want: []string{"12:39 invalid-value"}},
+		{name: "a number", run: "      - {generator: handler, inputs: {name: 5}}\n", want: []string{"12:39 invalid-value"}},
+		{name: "a required input not given", run: "      - {generator: handler}\n", want: []string{"12:9 missing-field"}},
+		{name: "no generator", run: "      - {inputs: {}}\n", want: []string{"12:9 missing-field"}},
+		{name: "when names a string input", run: "      - {generator: handler, inputs: {name: x}, when: n}\n", want: []string{"12:49 invalid-value"}},
+		{name: "a generator running itself", run: "      - {generator: g, inputs: {n: x}}\n", want: []string{"12:10 invalid-value"}},
+		{
+			name: "generators running each other",
+			run:  "      - {generator: h}\n  h:\n    run: [{generator: g, inputs: {n: x}}]\n",
+			want: []string{"14:12 invalid-value"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse("adder.yaml", []byte(handler+tt.run), nil)
+			var got []string
+			for _, d := range diag.From(err) {
+				got = append(got, fmt.Sprintf("%d:%d %s", d.Pos.Line, d.Pos.Column, d.Code))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("problems = %q, want %q\n%v", got, tt.want, err)
 			}
 		})
 	}

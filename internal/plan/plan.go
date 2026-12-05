@@ -53,6 +53,8 @@ type Change struct {
 	Status Status `json:"status"`
 	Old    []byte `json:"-"` // current content, nil when the file does not exist
 	New    []byte `json:"-"` // nil when the file is removed
+	// Generator names the generator whose file it is, for a file a generator creates.
+	Generator string `json:"-"`
 }
 
 // Diff returns the change as a unified diff that git apply and patch -p1 accept, or nil when it changes nothing.

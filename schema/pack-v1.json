@@ -316,6 +316,18 @@
     },
     "generator": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "files"
+          ]
+        },
+        {
+          "required": [
+            "run"
+          ]
+        }
+      ],
       "description": "A command that creates files from templates, run as adder new \u003cname\u003e.",
       "properties": {
         "deprecated": {
@@ -410,11 +422,30 @@
               "$ref": "#/definitions/option"
             }
           ]
+        },
+        "run": {
+          "anyOf": [
+            {
+              "description": "Generators the generator runs after creating its own files, in order.",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/run"
+                  },
+                  {
+                    "$ref": "#/definitions/option"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "$ref": "#/definitions/option"
+            }
+          ]
         }
       },
-      "required": [
-        "files"
-      ],
       "type": "object"
     },
     "generators": {
@@ -685,6 +716,96 @@
     "regexp": {
       "description": "A Go regular expression.",
       "type": "string"
+    },
+    "run": {
+      "additionalProperties": false,
+      "description": "A generator to run, with the inputs to give it.",
+      "properties": {
+        "generator": {
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/command"
+                }
+              ],
+              "description": "The generator's command name, or in pack.yaml, its name in the pack."
+            },
+            {
+              "$ref": "#/definitions/option"
+            }
+          ]
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": [
+                      "string",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "$ref": "#/definitions/option"
+                  }
+                ]
+              },
+              "description": "The inputs to give it, by name: templates rendered with this generator's data and read as name=value arguments, or true or false.",
+              "examples": [
+                {
+                  "name": "{{ .Inputs.name }}"
+                }
+              ],
+              "propertyNames": {
+                "$ref": "#/definitions/inputName"
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            {
+              "$ref": "#/definitions/option"
+            }
+          ]
+        },
+        "unless": {
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/inputName"
+                }
+              ],
+              "description": "A bool input that excludes the run."
+            },
+            {
+              "$ref": "#/definitions/option"
+            }
+          ]
+        },
+        "when": {
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/inputName"
+                }
+              ],
+              "description": "A bool input that includes the run."
+            },
+            {
+              "$ref": "#/definitions/option"
+            }
+          ]
+        }
+      },
+      "required": [
+        "generator"
+      ],
+      "type": "object"
     },
     "scan": {
       "additionalProperties": false,

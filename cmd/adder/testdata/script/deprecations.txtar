@@ -52,7 +52,8 @@ adder.yaml:8:7: warning: generator "driver": input "cache" is deprecated: cachin
   "changes": [
     {
       "path": "drivers/r2/r2.go",
-      "status": "created"
+      "status": "created",
+      "generator": "driver"
     }
   ],
   "message": "",

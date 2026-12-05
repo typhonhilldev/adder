@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"cmp"
 	"flag"
 	"os"
 	"path/filepath"
@@ -318,6 +319,166 @@ func TestRun(t *testing.T) {
 				if string(got) != string(want) {
 					t.Errorf("%s differs from %s (run go test -update to accept):\ngot:\n%s\nwant:\n%s", file, golden, got, want)
 				}
+			}
+		})
+	}
+}
+
+func TestRunComposed(t *testing.T) {
+	at := diag.Pos{File: "adder.yaml", Line: 30}
+	// bundle creates a file of its own, in the directory of the driver it then runs.
+	bundle := func(runs ...config.Run) config.Generator {
+		return config.Generator{
+			Inputs:  map[string]config.Input{"name": {Type: config.InputString}, "cache": {Type: config.InputBool}},
+			Files:   []config.File{{Template: "templates/new/cache.go.tmpl", Path: "drivers/{{ .Inputs.name }}/doc.go", IfExists: config.IfExistsFail, Pos: at}},
+			Run:     runs,
+			Message: "Next, write drivers/{{ .Inputs.name }}.\n",
+		}
+	}
+	driver := config.Run{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}", "cache": "{{ .Inputs.cache }}"}, Pos: at}
+	tests := []struct {
+		name      string
+		setup     func(cfg *config.Config)
+		generator string // defaults to bundle
+		inputs    map[string]any
+		// wantChanges lists each change as "status path generator".
+		wantChanges  []string
+		wantMessage  string
+		wantCodes    []diag.Code
+		wantMessage0 string // of the first problem, when set
+		wantAtRun    bool   // the first problem is reported at the run
+	}{
+		{
+			name:   "its own files, then those of the generators it runs, then the derived outputs",
+			setup:  func(cfg *config.Config) { cfg.Generators["bundle"] = bundle(driver) },
+			inputs: map[string]any{"name": "gcs", "cache": true},
+			wantChanges: []string{
+				"created drivers/gcs/doc.go bundle",
+				"created drivers/gcs/gcs.go driver",
+				"created drivers/gcs/cache.go driver",
+				"created drivers/README.md driver",
+				"updated drivers/drivers.gen.go",
+			},
+			wantMessage: "Next, write drivers/gcs.\n",
+		},
+		{
+			name: "runs within runs, and a YAML bool",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["bundle"] = bundle(driver)
+				cfg.Generators["outer"] = config.Generator{
+					Inputs: map[string]config.Input{"name": {Type: config.InputString}},
+					Run:    []config.Run{{Generator: "bundle", Inputs: map[string]any{"name": "{{ .Inputs.name }}", "cache": false}, Pos: at}},
+				}
+			},
+			generator: "outer",
+			inputs:    map[string]any{"name": "gcs"},
+			wantChanges: []string{
+				"created drivers/gcs/doc.go bundle",
+				"created drivers/gcs/gcs.go driver",
+				"created drivers/README.md driver",
+				"updated drivers/drivers.gen.go",
+			},
+		},
+		{
+			name: "when leaves a run out",
+			setup: func(cfg *config.Config) {
+				r := driver
+				r.When = "cache"
+				cfg.Generators["bundle"] = bundle(r)
+			},
+			inputs:      map[string]any{"name": "gcs"},
+			wantChanges: []string{"created drivers/gcs/doc.go bundle"},
+			wantMessage: "Next, write drivers/gcs.\n",
+		},
+		{
+			name: "only the derive setting of the generator run from the command line counts",
+			setup: func(cfg *config.Config) {
+				gen := cfg.Generators["driver"]
+				gen.Derive = new(false)
+				cfg.Generators["driver"] = gen
+				cfg.Generators["bundle"] = bundle(driver)
+			},
+			inputs: map[string]any{"name": "gcs"},
+			wantChanges: []string{
+				"created drivers/gcs/doc.go bundle",
+				"created drivers/gcs/gcs.go driver",
+				"created drivers/README.md driver",
+				"updated drivers/drivers.gen.go",
+			},
+			wantMessage: "Next, write drivers/gcs.\n",
+		},
+		{
+			name: "two runs creating one file",
+			setup: func(cfg *config.Config) {
+				other := config.Run{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}two"}, Pos: at}
+				cfg.Generators["bundle"] = bundle(driver, other)
+			},
+			inputs:       map[string]any{"name": "gcs"},
+			wantCodes:    []diag.Code{diag.DuplicatePath},
+			wantMessage0: `bundle → driver: file 2: path "drivers/README.md" is also created by generator "driver"`,
+		},
+		{
+			name: "a value the generator it runs rejects",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["bundle"] = bundle(config.Run{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.name }}-x"}, Pos: at})
+			},
+			inputs:       map[string]any{"name": "gcs"},
+			wantCodes:    []diag.Code{diag.InvalidInput},
+			wantMessage0: `bundle → driver: input name "gcs-x" does not match [a-z][a-z0-9]*`,
+			wantAtRun:    true,
+		},
+		{
+			name: "a bool input given what is not a bool",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["bundle"] = bundle(config.Run{Generator: "driver", Inputs: map[string]any{"name": "x", "cache": "{{ .Inputs.name }}"}, Pos: at})
+			},
+			inputs:       map[string]any{"name": "gcs"},
+			wantCodes:    []diag.Code{diag.InvalidInput},
+			wantMessage0: `bundle → driver: input cache "gcs" must be true or false`,
+			wantAtRun:    true,
+		},
+		{
+			name: "an input that does not render",
+			setup: func(cfg *config.Config) {
+				cfg.Generators["bundle"] = bundle(config.Run{Generator: "driver", Inputs: map[string]any{"name": "{{ .Inputs.nam }}"}, Pos: at})
+			},
+			inputs:    map[string]any{"name": "gcs"},
+			wantCodes: []diag.Code{diag.TemplateExec},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, cfg := copyRepo(t)
+			tt.setup(cfg)
+			res, err := Run(t.Context(), cfg, cmp.Or(tt.generator, "bundle"), tt.inputs, Options{Root: root, DryRun: true})
+			list := diag.From(err)
+			var codes []diag.Code
+			for _, d := range list {
+				codes = append(codes, d.Code)
+			}
+			if !slices.Equal(codes, tt.wantCodes) {
+				t.Fatalf("Run() problems = %v, want %v\n%v", codes, tt.wantCodes, err)
+			}
+			if tt.wantMessage0 != "" && list[0].Message != tt.wantMessage0 {
+				t.Errorf("problem = %q, want %q", list[0].Message, tt.wantMessage0)
+			}
+			if tt.wantAtRun && list[0].Pos != at {
+				t.Errorf("problem at %v, want the run, at %v", list[0].Pos, at)
+			}
+			if err != nil {
+				return
+			}
+			var changes []string
+			for _, c := range res.Plan.Changes {
+				if c.Status.String() != "unchanged" {
+					changes = append(changes, strings.TrimSpace(c.Status.String()+" "+c.Path+" "+c.Generator))
+				}
+			}
+			if !slices.Equal(changes, tt.wantChanges) {
+				t.Errorf("changes = %q, want %q", changes, tt.wantChanges)
+			}
+			if res.Message != tt.wantMessage {
+				t.Errorf("Message = %q, want %q", res.Message, tt.wantMessage)
 			}
 		})
 	}
