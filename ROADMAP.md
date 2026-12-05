@@ -133,7 +133,7 @@ Status: ✅ available · 🔜 planned for the launch, when adder is published as
 | `adder init`: create a starter `adder.yaml` with commented examples of each section | ✅ |
 | Shell completion for commands, generator names, and inputs ([design 32](docs/design.md#32-terminal-output)) | ✅ |
 | `--quiet`, `--verbose`, and `NO_COLOR` support ([design 32](docs/design.md#32-terminal-output)) | ✅ |
-| `adder derive --watch` for a fast edit loop ([design 52](docs/design.md#52-watching-for-changes-planned-launch)) | 🔜 launch |
+| `adder derive --watch` for a fast edit loop ([design 52](docs/design.md#52-watching-for-changes)) | ✅ |
 | `adder graph`: a Mermaid diagram of which outputs depend on which scans and templates ([design 49](docs/design.md#49-a-dependency-graph)) | ✅ |
 | Generators in `adder graph`, so it shows which generators a change reaches ([design 50](docs/design.md#50-generators-in-the-graph)) | ✅ |
 

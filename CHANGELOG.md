@@ -4,6 +4,8 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-05
+
 ### Added
 
 - `adder derive --watch` derives, then derives again whenever a file a run reads changes, until Ctrl-C, so derived files follow templates and code as you edit them. It watches `adder.yaml`, the templates, partials, and scanned directories, and the outputs, putting back an output edited by hand. A problem is printed and watching goes on, and with directory patterns, a change runs only the configurations that read it. It polls, so it works the same on every operating system, on network file systems, and in containers.
@@ -244,7 +246,8 @@ These changes settle names before v1.0 freezes them. Configurations that use an 
 - Diagnostics with stable codes, file positions, and hints; every problem is reported at once.
 - Exit codes: 0 for success, 1 for problems, 2 for usage mistakes, and 3 for stale outputs.
 
-[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/typhonhilldev/adder/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/typhonhilldev/adder/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/typhonhilldev/adder/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/typhonhilldev/adder/compare/v1.3.0...v1.4.0
