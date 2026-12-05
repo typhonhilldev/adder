@@ -1251,7 +1251,7 @@ Next, write the model in models/users.go.
 | Running generators of another pack or configuration | A pack sees only itself and the repository its uses ([decision 41](#41-generator-packs)), and each configuration stands alone. |
 | Another exit code when a generator rejects a value another passes | Whether the configuration or the typed value is wrong would be a guess; with one code and status, scripts and agents handle every input problem alike. |
 
-### 52. Watching for changes (planned, launch)
+### 52. Watching for changes
 
 `adder derive --watch` derives, then keeps the outputs current: whenever something they depend on changes, it derives again, until Ctrl-C.
 
