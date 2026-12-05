@@ -1138,7 +1138,7 @@ flowchart LR
 ```
 
 - **Nodes** are scans, labelled with their name, kind, and patterns; templates and partials, by path; and outputs, by path, or by path template for an output with `each`. A pack's scans and templates belong to each use ([decision 41](#41-generator-packs)), so they are nodes of their use, labelled with the use and the pack.
-- **Edges** run from a scan to each template that refers to it, as `adder explain` finds them; from a scan to each output that renders it with `each`, labelled `each`, since `each` belongs to the output and its template may only read `.Item`; from a partial to each template that includes one of its blocks; and from a template to its outputs. A scan no output reads appears without edges. Generators are not nodes, so such a scan may still be used by one, through `valuesFrom`, `unique`, or its templates.
+- **Edges** run from a scan to each template that refers to it, as `adder explain` finds them; from a scan to each output that renders it with `each`, labelled `each`, since `each` belongs to the output and its template may only read `.Item`; from a partial to each template that includes one of its blocks; and from a template to its outputs. A scan nothing reads appears without edges. Generators are nodes too ([decision 50](#50-generators-in-the-graph-planned-launch)).
 - **From the configuration alone.** The graph comes from `adder.yaml` and the templates, which are parsed but not rendered, and no scan runs. It is the same on every run and works while the code does not compile. It is an approximation: a template that reaches a scan indirectly, such as through `index`, is not connected to it, and a type-checked scan also depends on the packages its types come from. `adder check` remains the exact answer.
 - **`--from <path>`** cuts the graph down to the nodes a path matches and everything they reach, so a reviewer or an agent sees which outputs a change can affect before making it. It is given from the current directory, as for `adder explain`, can be repeated, and gives the union. A path matches a template or partial at that path, and a scan whose `dirs` hold it and whose `exclude` does not, wildcards skipping the directories they skip: a Go scan when it ends in `.go`, and a `_test.go` file only with `includeTests`; a file scan when its `name` matches; and a scanner's scan for any file, or anywhere when it has no `dirs`, since a scanner may read any file. A directory matches the templates and partials in it, and the scans that read a directory at or below it. Build constraints are not read and the path need not exist, since it may be a file the change adds or deletes. A pack's templates and partials are not files of the repository, so only its scans match, and a path outside a configuration's root matches nothing there. Matching nothing gives an empty graph and exit code 0: a change that reaches no output is an answer, not a problem.
 - **Mermaid node ids** are the JSON ids with every character other than an ASCII letter or digit written as `_` and its two hex digits, after the kind and a `_`, so `scan:Drivers` is `scan_Drivers`. They stay readable, never collide, and never clash with Mermaid keywords such as `end`. Nodes are listed sorted by their JSON id, then edges sorted by their ends, so reordering `adder.yaml` changes nothing. Nodes `--from` matched get the class `from`, with a `classDef` that highlights them.
@@ -1154,13 +1154,41 @@ flowchart LR
 | Graphviz DOT | It needs Graphviz to render, where Mermaid renders on GitHub and GitLab as it is; the JSON converts to DOT in a few lines. |
 | Files as nodes, one per output file | An output with `each` writes a file per item, and the files say nothing the path template does not. |
 | Running the scans, to show the items or to match `--from` exactly | It makes the graph change with the code and fail when the code does, cannot match a deleted file, and `adder derive -v` already reports what each scan found. |
-| Generators as nodes, with the scans their inputs read and the files they create | They belong with composing generators, which changes how generators relate; a node kind for them can be added then. |
+| Generators as nodes from the start | They waited for composing generators to settle how generators relate, and came with [decision 50](#50-generators-in-the-graph-planned-launch). |
 | The paths to start from as arguments | Arguments are directory patterns, as for every command that reads every configuration. |
 | `adder explain` accepting a template or source file, to report what it reaches | `explain` answers for one generated file, and its JSON would take two shapes; the graph already holds the answer. |
 | A `no-match` problem when `--from` matches nothing | A script asking what a change reaches would have to tell an error from the answer "nothing". |
 | `--to <path>`, the graph leading to an output | `adder explain` already answers it. |
 | Numbered Mermaid ids, such as `s0` | Adding or reordering a scan renumbers every node after it, so a committed diagram changes all over. |
 | Wrapping the flowchart in a code fence, or an `--markdown` flag | Mermaid files and editors take the flowchart as it is, and a fence is one line to add. |
+
+### 50. Generators in the graph (planned, launch)
+
+`adder graph` shows generators beside outputs ([decision 49](#49-a-dependency-graph)), so it also answers which generators a change to a template, partial, or scan reaches, and so which generator tests to run.
+
+```mermaid
+flowchart LR
+  generator_driver["driver<br/>generator"]
+  scan_Drivers["Drivers<br/>funcs in drivers/*"]
+  template_templates_2fnew_2fdriver_2ego_2etmpl["templates/new/driver.go.tmpl"]
+  scan_Drivers --> generator_driver
+  template_templates_2fnew_2fdriver_2ego_2etmpl --> generator_driver
+```
+
+- **Nodes.** Each generator is a node of the kind `generator`, labelled with its name and `generator`. Its `name` is its command name, renamed or not, and a pack use's generator has `pack` and `use` and an id naming them, as other nodes of a use do, such as `generator:cache-driver in pack store for cache`.
+- **Edges** run from the template of each of its files to the generator, whatever the file's `when` or `unless`, since a change to the template reaches the generator either way; to those templates from the scans they refer to and the partials they include, as for outputs, so a template that an output and a generator both render is one node with edges to both; and from a scan to the generator when one of its inputs takes `valuesFrom` or `unique` from it, or a file's path or the message refers to it.
+- **`--from`** matches a generator's templates and partials as it matches those of outputs, with no rule of its own, and reaches the generator through the edges: `--from templates/new/driver.go.tmpl` shows `driver`. A file that renders a pack's template, with `pack`, is not matched, like every template of a pack.
+- **`--format json`** has generator nodes with `kind: generator`, `name`, and `pack` and `use` when they apply. Decision 49 lets new kinds be added, so readers that skip kinds they do not know are unaffected.
+- `adder mcp` is unchanged, beyond telling agents that `graph` also names the generators a change reaches.
+
+**Why:** a generator is code that a team relies on, and its templates break silently when a scan or partial changes ([decision 30](#30-generator-tests)). Nothing showed which generators a template, partial, or scan feeds, short of reading every generator.
+
+| Considered | Why not |
+| --- | --- |
+| An edge from a generator to the scans its new files land in, and so to the outputs `adder new` updates | File paths are templates, such as `drivers/{{ .Inputs.name }}/{{ .Inputs.name }}.go`, so matching one against a scan's directories means guessing what it renders to; `adder new --dry-run` lists the outputs a run updates. |
+| Each file of a generator as a node, by its path template | It says nothing its template and the generator do not, and doubles the nodes of every generator. |
+| Leaving out the templates of files with `when` or `unless` | Whether a file is created depends on the inputs, and a change to its template reaches the generator either way. |
+| A flag to show or hide generators | `--from` already cuts the graph to what a change reaches, and readers of the JSON skip the kinds they do not need. |
 
 ## Compatibility
 

@@ -285,6 +285,103 @@ derive:
 	}
 }
 
+func TestGraphPackGenerators(t *testing.T) {
+	pack := maps.Clone(storePack)
+	pack["pack.yaml"] = &fstest.MapFile{Data: append(slices.Clip(storePack["pack.yaml"].Data), `generators:
+  ctor:
+    inputs: {name: {unique: Ctors.Name}}
+    files: [{template: templates/new.go.tmpl, path: "{{ .Options.out }}/{{ .Inputs.name }}.go"}]
+`...)}
+	pack["templates/new.go.tmpl"] = &fstest.MapFile{Data: []byte("{{ template \"pkg\" . }}\n\nfunc New{{ .Inputs.name }}() {}\n")}
+	yaml := `version: 1
+packs:
+  a: {pack: store, with: {dirs: ["a/*"], out: gen/a}}
+  b: {pack: store, with: {dirs: ["b/*"], out: gen/b}, rename: {ctor: b-ctor}}
+generators:
+  own:
+    files: [{template: templates/new.go.tmpl, pack: store, path: own/own.go}]
+`
+	cfg, err := config.Parse("adder.yaml", []byte(yaml), storePacks(t, pack))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const each = "output:{{ .Options.out }}/{{ .Item.Name | toSnakeCase }}.gen.go in pack store for "
+	tests := []struct {
+		name  string
+		start *Start
+		want  []string
+	}{
+		{
+			name: "every generator",
+			want: []string{
+				"generator:b-ctor in pack store for b",
+				"generator:ctor in pack store for a",
+				"generator:own",
+				"output:gen/a/registry.gen.go in pack store for a",
+				"output:gen/b/registry.gen.go in pack store for b",
+				each + "a",
+				each + "b",
+				"partial:templates/_pkg.tmpl in pack store",
+				"scan:Ctors in pack store for a",
+				"scan:Ctors in pack store for b",
+				"template:templates/each.go.tmpl in pack store for a",
+				"template:templates/each.go.tmpl in pack store for b",
+				"template:templates/new.go.tmpl in pack store",
+				"template:templates/new.go.tmpl in pack store for a",
+				"template:templates/new.go.tmpl in pack store for b",
+				"template:templates/registry.go.tmpl in pack store for a",
+				"template:templates/registry.go.tmpl in pack store for b",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/each.go.tmpl in pack store for a",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/each.go.tmpl in pack store for b",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/new.go.tmpl in pack store",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/new.go.tmpl in pack store for a",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/new.go.tmpl in pack store for b",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/registry.go.tmpl in pack store for a",
+				"partial:templates/_pkg.tmpl in pack store -> template:templates/registry.go.tmpl in pack store for b",
+				"scan:Ctors in pack store for a -> generator:ctor in pack store for a",
+				"scan:Ctors in pack store for a -each-> " + each + "a",
+				"scan:Ctors in pack store for a -> template:templates/registry.go.tmpl in pack store for a",
+				"scan:Ctors in pack store for b -> generator:b-ctor in pack store for b",
+				"scan:Ctors in pack store for b -each-> " + each + "b",
+				"scan:Ctors in pack store for b -> template:templates/registry.go.tmpl in pack store for b",
+				"template:templates/each.go.tmpl in pack store for a -> " + each + "a",
+				"template:templates/each.go.tmpl in pack store for b -> " + each + "b",
+				"template:templates/new.go.tmpl in pack store -> generator:own",
+				"template:templates/new.go.tmpl in pack store for a -> generator:ctor in pack store for a",
+				"template:templates/new.go.tmpl in pack store for b -> generator:b-ctor in pack store for b",
+				"template:templates/registry.go.tmpl in pack store for a -> output:gen/a/registry.gen.go in pack store for a",
+				"template:templates/registry.go.tmpl in pack store for b -> output:gen/b/registry.gen.go in pack store for b",
+			},
+		},
+		{
+			name:  "from the directories of a use whose generator is renamed",
+			start: &Start{Repo: []string{"b/x/x.go"}},
+			want: []string{
+				"generator:b-ctor in pack store for b",
+				"output:gen/b/registry.gen.go in pack store for b",
+				each + "b",
+				"scan:Ctors in pack store for b *",
+				"template:templates/registry.go.tmpl in pack store for b",
+				"scan:Ctors in pack store for b -> generator:b-ctor in pack store for b",
+				"scan:Ctors in pack store for b -each-> " + each + "b",
+				"scan:Ctors in pack store for b -> template:templates/registry.go.tmpl in pack store for b",
+				"template:templates/registry.go.tmpl in pack store for b -> output:gen/b/registry.gen.go in pack store for b",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := Graph(cfg, Sources{Repo: fstest.MapFS{}, Templates: fstest.MapFS{}}, tt.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := graphLines(g); !slices.Equal(got, tt.want) {
+				t.Errorf("Graph() =\n%q\nwant\n%q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPlanPackTemplates(t *testing.T) {
 	pack := fstest.MapFS{
 		"pack.yaml":    {Data: []byte("version: 1\noptions: {out: {}}\npartials: [_*.tmpl]\n")},
