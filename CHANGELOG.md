@@ -4,6 +4,14 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-06
+
+v1.7.1 has the same code as v1.7.0, released from the current `main`.
+
+### Changed
+
+- The diagnostic codes are listed in [Problems and exit codes](docs/commands.md#problems-and-exit-codes), and the comment each kind of file's generated header uses in [Generated-file headers](docs/configuration.md#generated-file-headers).
+
 ## [1.7.0] - 2026-12-05
 
 ### Added
@@ -246,7 +254,8 @@ These changes settle names before v1.0 freezes them. Configurations that use an 
 - Diagnostics with stable codes, file positions, and hints; every problem is reported at once.
 - Exit codes: 0 for success, 1 for problems, 2 for usage mistakes, and 3 for stale outputs.
 
-[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/typhonhilldev/adder/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/typhonhilldev/adder/compare/v1.7.0..v1.7.1
 [1.7.0]: https://github.com/typhonhilldev/adder/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/typhonhilldev/adder/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/typhonhilldev/adder/compare/v1.4.0...v1.5.0
