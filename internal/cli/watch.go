@@ -136,7 +136,7 @@ func (w *watcher) run(c *watchedConfig) {
 	if err == nil {
 		p, err = derive.Run(ctx, cfg, options)
 	}
-	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+	if errors.Is(err, context.Canceled) {
 		return
 	}
 	if err == nil {
@@ -151,7 +151,7 @@ func (w *watcher) run(c *watchedConfig) {
 	printed := len(w.warnings.List())
 	w.warnings.Add(warnings.List()...)
 	printWarnings(stderr, w.warnings.List()[printed:], useColor(stderr))
-	if err != nil {
+	if err != nil && !errors.Is(err, context.Canceled) {
 		printError(stderr, err, useColor(stderr))
 	}
 

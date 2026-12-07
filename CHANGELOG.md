@@ -4,6 +4,10 @@ All notable changes to adder are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- `adder derive --watch` stopped with Ctrl-C right after a run wrote its outputs no longer leaves out that run's lines.
+
 ## [1.7.1] - 2026-12-06
 
 v1.7.1 has the same code as v1.7.0, released from the current `main`.
